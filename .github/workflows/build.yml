@@ -125,8 +125,19 @@ jobs:
               break
             } catch {}
           }
+          if ($ok) {
+            Write-Host "SMOKE: APP CHAY OK"
+            # Mở bản thứ hai kèm một tệp: phải chuyển tệp sang cửa sổ đang mở rồi tự thoát.
+            $f = New-Item -ItemType File -Path (Join-Path $env:RUNNER_TEMP "thu gui.txt") -Force
+            $p2 = Start-Process -FilePath "build/windows/x64/runner/Release/GuiNhanh.exe" -ArgumentList "`"$($f.FullName)`"" -PassThru
+            if ($p2.WaitForExit(15000)) { Write-Host "SMOKE: BAN THU HAI DA CHUYEN TEP VA THOAT (ma $($p2.ExitCode))" }
+            else { Write-Host "SMOKE: BAN THU HAI KHONG THOAT"; Stop-Process -Id $p2.Id -Force; $ok = $false }
+            if ($p.HasExited) { Write-Host "SMOKE: CUA SO CHINH BI TAT"; $ok = $false }
+            $lnk = Get-ChildItem -Path ([Environment]::GetFolderPath('SendTo')) -Filter 'G*Nhanh.lnk' -ErrorAction SilentlyContinue
+            if ($lnk) { Write-Host "SMOKE: DA TAO LOI TAT GUI TOI: $($lnk.Name)" } else { Write-Host "SMOKE: CHUA CO LOI TAT GUI TOI"; $ok = $false }
+          }
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
-          if ($ok) { Write-Host "SMOKE: APP CHAY OK" } else { Write-Host "SMOKE: APP KHONG PHAN HOI"; exit 1 }
+          if ($ok) { Write-Host "SMOKE: TAT CA OK" } else { Write-Host "SMOKE: CO LOI"; exit 1 }
 
       - name: Nen thanh zip
         shell: pwsh
@@ -169,18 +180,29 @@ jobs:
         run: |
           APP="build/macos/Build/Products/Release/GuiNhanh.app"
           echo "== Quyen (entitlements) =="; codesign -d --entitlements :- "$APP" 2>/dev/null || true
-          echo "== Info.plist =="; plutil -p "$APP/Contents/Info.plist" | grep -E "CFBundleDisplayName|CFBundleName|NSLocalNetwork|LSMinimumSystemVersion" || true
+          echo "== Info.plist =="; plutil -p "$APP/Contents/Info.plist" | grep -E "CFBundleDisplayName|CFBundleName|NSLocalNetwork|LSMinimumSystemVersion|LSHandlerRank|public.item" || true
           echo "== Kien truc CPU: $(lipo -archs "$APP/Contents/MacOS/GuiNhanh")"
-          "$APP/Contents/MacOS/GuiNhanh" > app.log 2>&1 &
-          PID=$!
+          open -a "$PWD/$APP"
           OK=0
           for i in $(seq 1 30); do
             if curl -s -m 2 http://127.0.0.1:53317/api/localsend/v2/info; then echo; OK=1; break; fi
             sleep 2
           done
-          kill $PID 2>/dev/null || true
-          tail -20 app.log || true
-          if [ $OK = 1 ]; then echo "SMOKE: APP CHAY OK"; else echo "SMOKE: APP KHONG PHAN HOI"; exit 1; fi
+          if [ $OK = 1 ]; then
+            echo "SMOKE: APP CHAY OK"
+            # "Mở bằng" một tệp khi app đang chạy: app phải còn sống, không mở thêm bản thứ hai.
+            echo "xin chao" > "$RUNNER_TEMP/thu gui.txt"
+            open -a "$PWD/$APP" "$RUNNER_TEMP/thu gui.txt"
+            sleep 6
+            N=$(pgrep -x GuiNhanh | wc -l | tr -d ' ')
+            if curl -s -m 2 http://127.0.0.1:53317/api/localsend/v2/info >/dev/null && [ "$N" = 1 ]; then
+              echo "SMOKE: MO BANG OK (van chay, $N tien trinh)"
+            else
+              echo "SMOKE: MO BANG LOI (tien trinh: $N)"; OK=0
+            fi
+          fi
+          pkill -x GuiNhanh 2>/dev/null || true
+          if [ $OK = 1 ]; then echo "SMOKE: TAT CA OK"; else echo "SMOKE: CO LOI"; exit 1; fi
 
       - name: Dong goi DMG
         run: |

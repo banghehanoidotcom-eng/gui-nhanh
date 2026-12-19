@@ -7,13 +7,14 @@ import 'core/app_state.dart';
 import 'core/constants.dart';
 import 'ui/home_page.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppState.instance.init();
   runApp(const GuiNhanhApp());
-  // Nhận nội dung chia sẻ từ ứng dụng khác (Android) sau khi giao diện đã hiện.
+  // Sau khi giao diện đã hiện: nhận nội dung từ "Chia sẻ" (Android), "Gửi tới" (Windows),
+  // "Mở bằng" (macOS) và kéo thả.
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    unawaited(AppState.instance.startShareListener());
+    unawaited(AppState.instance.startShareListener(args));
   });
 }
 

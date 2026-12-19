@@ -14,6 +14,11 @@ Gửi Nhanh dùng **giao thức LocalSend v2**, nên gửi và nhận được v
 - **Chia sẻ thẳng từ ứng dụng khác (Android):** trong Thư viện ảnh, Zalo, Chrome, Trình quản lý tệp…
   bấm **Chia sẻ → Gửi Nhanh**. Nội dung tự vào danh sách gửi, bạn chỉ cần bấm vào thiết bị nhận.
 - **Kéo thả (Windows):** kéo tệp hoặc cả thư mục từ File Explorer thả vào cửa sổ Gửi Nhanh.
+- **Gửi tới (Windows):** chuột phải tệp/thư mục → **Gửi tới → Gửi Nhanh**
+  (Windows 11: chọn "Hiện thêm tùy chọn" trước). App tự tạo mục này khi chạy lần đầu.
+  Nếu app đang mở, tệp đi vào cửa sổ đang mở, không bật thêm cửa sổ thứ hai.
+- **Mở bằng (macOS):** chuột phải tệp trong Finder → **Mở bằng → Gửi Nhanh**,
+  hoặc kéo tệp thả lên biểu tượng Gửi Nhanh ở Dock.
 - Bên nhận bấm **Nhận/Từ chối**. Có thể bật **Tự động nhận**.
 - **Mã PIN**: chỉ ai biết mã mới gửi được cho bạn.
 - Hiện tiến trình từng tệp, tốc độ, thời gian còn lại. Huỷ được ở cả hai phía.

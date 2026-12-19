@@ -157,6 +157,7 @@ int _patchWindows() {
     }
   }
   n += _patchWindowsDrop();
+  n += _patchWindowsSingleInstance();
   if (main.existsSync()) stdout.writeln('- Đã vá các tệp Windows ($n tệp).');
   return n;
 }
@@ -187,6 +188,9 @@ const _cppHelpers = r'''// GN_DROP_FILES: drag & drop support for Gui Nhanh.
 #endif
 
 namespace {
+
+// Id of WM_COPYDATA messages sent by a second GuiNhanh.exe (see main.cpp).
+constexpr ULONG_PTR kGnCopyDataId = 0x474E;
 
 std::string GnWideToUtf8(const std::wstring& wide) {
   if (wide.empty()) {
@@ -219,7 +223,36 @@ const _cppSetup = r'''  // GN_DROP_FILES: accept files dragged from File Explore
   ChangeWindowMessageFilterEx(GetHandle(), 0x0049, MSGFLT_ALLOW, nullptr);''';
 
 const _cppCaseAnchor = 'case WM_FONTCHANGE:';
-const _cppCase = r'''case WM_DROPFILES: {
+const _cppCase = r'''case WM_COPYDATA: {
+      // GN_SINGLE_INSTANCE: file paths forwarded by a second GuiNhanh.exe.
+      const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
+      if (data != nullptr && data->dwData == kGnCopyDataId) {
+        flutter::EncodableList paths;
+        if (data->lpData != nullptr && data->cbData > 0) {
+          const std::string payload(static_cast<const char*>(data->lpData),
+                                    data->cbData);
+          size_t start = 0;
+          while (start < payload.size()) {
+            size_t end = payload.find('\n', start);
+            if (end == std::string::npos) {
+              end = payload.size();
+            }
+            if (end > start) {
+              paths.push_back(
+                  flutter::EncodableValue(payload.substr(start, end - start)));
+            }
+            start = end + 1;
+          }
+        }
+        if (drop_channel_ && flutter_controller_ && !paths.empty()) {
+          drop_channel_->InvokeMethod(
+              "onDropFiles", std::make_unique<flutter::EncodableValue>(paths));
+        }
+        return TRUE;
+      }
+      break;
+    }
+    case WM_DROPFILES: {
       HDROP drop = reinterpret_cast<HDROP>(wparam);
       flutter::EncodableList paths;
       const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
@@ -291,13 +324,30 @@ String _macEntitlements({required bool debug}) {
   return b.toString();
 }
 
-const _macPlistExtra = '\t<key>CFBundleDisplayName</key>\n'
+const _macPlistExtra = '\t<key>CFBundleDocumentTypes</key>\n'
+    '\t<array>\n'
+    '\t\t<dict>\n'
+    '\t\t\t<key>CFBundleTypeName</key>\n'
+    '\t\t\t<string>Mọi tệp</string>\n'
+    '\t\t\t<key>CFBundleTypeRole</key>\n'
+    '\t\t\t<string>Viewer</string>\n'
+    '\t\t\t<key>LSHandlerRank</key>\n'
+    '\t\t\t<string>Alternate</string>\n'
+    '\t\t\t<key>LSItemContentTypes</key>\n'
+    '\t\t\t<array>\n'
+    '\t\t\t\t<string>public.item</string>\n'
+    '\t\t\t\t<string>public.folder</string>\n'
+    '\t\t\t</array>\n'
+    '\t\t</dict>\n'
+    '\t</array>\n'
+    '\t<key>CFBundleDisplayName</key>\n'
     '\t<string>Gửi Nhanh</string>\n'
     '\t<key>NSLocalNetworkUsageDescription</key>\n'
     '\t<string>Gửi Nhanh cần tìm và kết nối các thiết bị trong cùng mạng Wi-Fi để gửi và nhận tệp.</string>\n';
 
 const _macWindowAnchor = 'RegisterGeneratedPlugins(registry: flutterViewController)';
-const _macWindowExtra = '\n\n    self.title = "Gửi Nhanh"\n    self.minSize = NSSize(width: 420, height: 600)';
+const _macWindowExtra = '\n\n    self.title = "Gửi Nhanh"\n    self.minSize = NSSize(width: 420, height: 600)'
+    '\n    GnFileOpenBridge.shared.attach(messenger: flutterViewController.engine.binaryMessenger)';
 
 int _patchMacos() {
   if (!Directory('macos/Runner').existsSync()) return 0;
@@ -341,6 +391,181 @@ int _patchMacos() {
     }
   }
 
+  final delegate = File('macos/Runner/AppDelegate.swift');
+  if (delegate.existsSync()) {
+    final s = delegate.readAsStringSync();
+    if (s.contains(_macDelegateAnchor) && !s.contains('GnFileOpenBridge')) {
+      delegate.writeAsStringSync(
+          '${s.replaceFirst(_macDelegateAnchor, '$_macDelegateAnchor\n$_macDelegateOpen')}\n$_macBridge');
+      n++;
+    } else if (!s.contains('GnFileOpenBridge')) {
+      stderr.writeln('! AppDelegate.swift khác mẫu dự kiến: bỏ qua "Mở bằng".');
+    }
+  }
+
   stdout.writeln('- Đã vá các tệp macOS ($n tệp).');
   return n;
 }
+
+// -----------------------------------------------------------------------------
+// Windows: chỉ một cửa sổ Gửi Nhanh + mục "Gửi tới" (Send to) khi chuột phải tệp.
+
+const _mainIncludeAnchor = '#include "utils.h"';
+const _mainHelpers = r'''// GN_SINGLE_INSTANCE: one Gui Nhanh window + "Send to" shortcut.
+#include <knownfolders.h>
+#include <objbase.h>
+#include <shlobj.h>
+#include <shobjidl.h>
+
+#include <cwchar>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr ULONG_PTR kGnCopyDataId = 0x474E;
+
+// If Gui Nhanh is already open: send it the file paths, bring it to front, return true.
+bool GnForwardToRunningInstance(const std::vector<std::string>& args) {
+  HWND existing =
+      ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"G\u1eedi Nhanh");
+  if (existing == nullptr) {
+    return false;
+  }
+  std::string payload;
+  for (const std::string& arg : args) {
+    payload += arg;
+    payload.push_back('\n');
+  }
+  COPYDATASTRUCT data = {};
+  data.dwData = kGnCopyDataId;
+  data.cbData = static_cast<DWORD>(payload.size());
+  data.lpData = payload.empty() ? nullptr : payload.data();
+  DWORD_PTR ignored = 0;
+  ::SendMessageTimeoutW(existing, WM_COPYDATA, 0,
+                        reinterpret_cast<LPARAM>(&data), SMTO_ABORTIFHUNG,
+                        3000, &ignored);
+  if (::IsIconic(existing)) {
+    ::ShowWindow(existing, SW_RESTORE);
+  }
+  ::SetForegroundWindow(existing);
+  return true;
+}
+
+// Creates or updates "Gui Nhanh.lnk" in the user's SendTo folder.
+void GnEnsureSendToShortcut() {
+  wchar_t exe_path[MAX_PATH] = L"";
+  const DWORD length = ::GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
+  if (length == 0 || length >= MAX_PATH) {
+    return;
+  }
+  std::wstring exe_dir(exe_path);
+  const size_t slash = exe_dir.find_last_of(L"\\/");
+  if (slash != std::wstring::npos) {
+    exe_dir.resize(slash);
+  }
+  PWSTR send_to = nullptr;
+  if (FAILED(::SHGetKnownFolderPath(FOLDERID_SendTo, 0, nullptr, &send_to))) {
+    return;
+  }
+  const std::wstring link_path =
+      std::wstring(send_to) + L"\\G\u1eedi Nhanh.lnk";
+  ::CoTaskMemFree(send_to);
+
+  IShellLinkW* link = nullptr;
+  if (FAILED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(&link)))) {
+    return;
+  }
+  IPersistFile* file = nullptr;
+  if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&file)))) {
+    bool up_to_date = false;
+    if (SUCCEEDED(file->Load(link_path.c_str(), STGM_READ))) {
+      wchar_t current[MAX_PATH] = L"";
+      if (SUCCEEDED(link->GetPath(current, MAX_PATH, nullptr, 0))) {
+        up_to_date = (_wcsicmp(current, exe_path) == 0);
+      }
+    }
+    if (!up_to_date) {
+      link->SetPath(exe_path);
+      link->SetWorkingDirectory(exe_dir.c_str());
+      link->SetIconLocation(exe_path, 0);
+      link->SetDescription(L"G\u1eedi b\u1eb1ng G\u1eedi Nhanh");
+      file->Save(link_path.c_str(), TRUE);
+    }
+    file->Release();
+  }
+  link->Release();
+}
+
+}  // namespace''';
+
+const _mainArgsAnchor = 'GetCommandLineArguments();';
+const _mainStartup = r'''  // GN_SINGLE_INSTANCE: if Gui Nhanh is already open, hand it the files and exit.
+  if (GnForwardToRunningInstance(command_line_arguments)) {
+    ::CoUninitialize();
+    return EXIT_SUCCESS;
+  }
+  GnEnsureSendToShortcut();''';
+
+int _patchWindowsSingleInstance() {
+  final main = File('windows/runner/main.cpp');
+  if (!main.existsSync()) return 0;
+  var s = main.readAsStringSync();
+  if (s.contains('GN_SINGLE_INSTANCE')) return 0; // đã vá
+  if (!s.contains(_mainIncludeAnchor) || !s.contains(_mainArgsAnchor)) {
+    stderr.writeln('! Bỏ qua "Gửi tới": main.cpp khác mẫu dự kiến.');
+    return 0;
+  }
+  s = s.replaceFirst(_mainIncludeAnchor, '$_mainIncludeAnchor\n\n$_mainHelpers\n');
+  s = s.replaceFirst(_mainArgsAnchor, '$_mainArgsAnchor\n\n$_mainStartup');
+  main.writeAsStringSync(s);
+  stdout.writeln('- Đã thêm "Gửi tới" và chế độ một cửa sổ (Windows).');
+  return 1;
+}
+
+// macOS: "Mở bằng → Gửi Nhanh" trong Finder và thả tệp lên biểu tượng Dock.
+const _macDelegateAnchor = 'class AppDelegate: FlutterAppDelegate {';
+const _macDelegateOpen = r'''  // GN_OPEN_FILES: "Open With" in Finder / files dropped on the Dock icon.
+  override func application(_ application: NSApplication, open urls: [URL]) {
+    GnFileOpenBridge.shared.open(paths: urls.filter { $0.isFileURL }.map { $0.path })
+  }
+''';
+const _macBridge = r'''/// Gui Nhanh: passes files opened with the app to Dart (channel "gui_nhanh/drop").
+final class GnFileOpenBridge {
+  static let shared = GnFileOpenBridge()
+
+  private var channel: FlutterMethodChannel?
+  private var pending: [String] = []
+  private var dartReady = false
+
+  func attach(messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "gui_nhanh/drop", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] (call: FlutterMethodCall, result: @escaping FlutterResult) in
+      guard let self = self else {
+        result(nil)
+        return
+      }
+      if call.method == "getInitialFiles" {
+        self.dartReady = true
+        result(self.pending)
+        self.pending = []
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    self.channel = channel
+  }
+
+  func open(paths: [String]) {
+    if paths.isEmpty {
+      return
+    }
+    if dartReady, let channel = channel {
+      channel.invokeMethod("onDropFiles", arguments: paths)
+    } else {
+      pending.append(contentsOf: paths)
+    }
+  }
+}
+''';

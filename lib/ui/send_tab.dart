@@ -95,7 +95,7 @@ class SendTab extends StatelessWidget {
                       ),
                     ],
                   ),
-                  if (PlatformBridge.supportsDragDrop)
+                  if (PlatformBridge.quickAddHint != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 10, left: 2),
                       child: Row(
@@ -104,7 +104,7 @@ class SendTab extends StatelessWidget {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'Hoặc kéo thả tệp / thư mục từ File Explorer vào cửa sổ này.',
+                              PlatformBridge.quickAddHint!,
                               style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                             ),
                           ),

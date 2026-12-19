@@ -1,6 +1,6 @@
 /// Tên hiển thị của ứng dụng.
 const String kAppName = 'Gửi Nhanh';
-const String kAppVersion = '1.3.0';
+const String kAppVersion = '1.4.0';
 
 /// Cổng mặc định (TCP cho HTTP, UDP cho multicast) — giống LocalSend.
 const int kDefaultPort = 53317;

@@ -260,8 +260,9 @@ class AppState extends ChangeNotifier {
   // ---------------------------------------------------------------------------
   // Nội dung từ bên ngoài: "Chia sẻ" (Android) và kéo thả từ File Explorer (Windows)
 
-  /// Gọi một lần sau khi giao diện đã hiện.
-  Future<void> startShareListener() async {
+  /// Gọi một lần sau khi giao diện đã hiện. [launchArgs]: đường dẫn tệp truyền vào khi
+  /// mở app (Windows: menu "Gửi tới" lúc app chưa chạy).
+  Future<void> startShareListener([List<String> launchArgs = const <String>[]]) async {
     PlatformBridge.listenForDrops(_onDropped);
     PlatformBridge.listenForShares(
       onShare: _onShared,
@@ -269,6 +270,11 @@ class AppState extends ChangeNotifier {
     );
     final initial = await PlatformBridge.getInitialShare();
     if (initial != null && !initial.isEmpty) _onShared(initial);
+    final opened = await PlatformBridge.getInitialFiles();
+    final paths = <String>[...launchArgs, ...opened]
+        .where((p) => p.isNotEmpty && FileSystemEntity.typeSync(p) != FileSystemEntityType.notFound)
+        .toList();
+    if (paths.isNotEmpty) await _onDropped(paths);
   }
 
   void _onShared(SharedPayload payload) {

@@ -46,14 +46,31 @@ class SharedPayload {
 class PlatformBridge {
   static const MethodChannel _channel = MethodChannel('gui_nhanh/native');
 
-  /// Kênh do runner Windows (flutter_window.cpp) gọi khi có tệp được kéo thả vào cửa sổ.
+  /// Kênh nhận đường dẫn tệp từ phần native:
+  /// - Windows (flutter_window.cpp): kéo thả vào cửa sổ, "Gửi tới" khi app đang mở.
+  /// - macOS (AppDelegate.swift): "Mở bằng" trong Finder, thả tệp lên biểu tượng Dock.
   static const MethodChannel _dropChannel = MethodChannel('gui_nhanh/drop');
 
   static bool get supportsDragDrop => Platform.isWindows;
 
-  /// Lắng nghe tệp/thư mục được kéo thả từ File Explorer (Windows).
+  /// Gợi ý cách thêm tệp nhanh từ bên ngoài app, theo từng hệ điều hành.
+  static String? get quickAddHint {
+    if (Platform.isWindows) {
+      return 'Kéo thả tệp/thư mục vào cửa sổ này, hoặc chuột phải tệp → Gửi tới → Gửi Nhanh '
+          '(Windows 11: chọn "Hiện thêm tùy chọn" trước).';
+    }
+    if (Platform.isMacOS) {
+      return 'Chuột phải tệp trong Finder → Mở bằng → Gửi Nhanh, hoặc kéo tệp thả lên biểu tượng Gửi Nhanh ở Dock.';
+    }
+    if (Platform.isAndroid) {
+      return 'Trong Thư viện ảnh, Zalo, Chrome… bấm Chia sẻ → Gửi Nhanh.';
+    }
+    return null;
+  }
+
+  /// Lắng nghe đường dẫn tệp gửi vào từ bên ngoài app (Windows, macOS).
   static void listenForDrops(void Function(List<String> paths) onDrop) {
-    if (!Platform.isWindows) return;
+    if (!Platform.isWindows && !Platform.isMacOS) return;
     _dropChannel.setMethodCallHandler((call) async {
       if (call.method == 'onDropFiles') {
         final args = call.arguments;
@@ -83,6 +100,17 @@ class PlatformBridge {
       }
       return null;
     });
+  }
+
+  /// macOS: các tệp đã được "Mở bằng" trước khi giao diện sẵn sàng. Gọi sau [listenForDrops].
+  static Future<List<String>> getInitialFiles() async {
+    if (!Platform.isMacOS) return const <String>[];
+    try {
+      final raw = await _dropChannel.invokeMethod<List<Object?>>('getInitialFiles');
+      return raw?.whereType<String>().toList() ?? const <String>[];
+    } catch (_) {
+      return const <String>[];
+    }
   }
 
   /// Nội dung đã được chia sẻ lúc mở app (nếu có). Gọi sau [listenForShares].
