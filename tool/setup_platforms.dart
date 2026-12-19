@@ -5,7 +5,8 @@
 // Script vá các tệp do Flutter sinh ra để Gửi Nhanh chạy đúng:
 //  - Android: quyền mạng/multicast/lưu trữ, cho phép HTTP trong LAN, tên app,
 //    MainActivity (MulticastLock + xin quyền), targetSdk tối đa 36.
-//  - Windows: tiêu đề cửa sổ, tên tệp .exe, thông tin phiên bản.
+//  - Windows: tiêu đề cửa sổ, tên tệp .exe, thông tin phiên bản, kéo thả tệp.
+//  - macOS: tắt sandbox + quyền mạng, lời xin quyền "mạng cục bộ", tên app, tiêu đề cửa sổ.
 import 'dart:io';
 
 const appLabel = 'Gửi Nhanh';
@@ -16,6 +17,7 @@ void main() {
   changed += _patchMainActivity();
   changed += _patchGradle();
   changed += _patchWindows();
+  changed += _patchMacos();
   stdout.writeln('setup_platforms: xong ($changed tệp được cập nhật).');
 }
 
@@ -267,4 +269,78 @@ int _patchWindowsDrop() {
   source.writeAsStringSync(cpp);
   stdout.writeln('- Đã thêm kéo thả tệp vào cửa sổ Windows.');
   return 2;
+}
+
+// -----------------------------------------------------------------------------
+// macOS
+// (Không dùng chuỗi ''' ở đây: Dart bỏ dòng trống đầu của chuỗi ''' rất dễ gây lỗi.)
+
+/// App phát hành ngoài App Store: tắt sandbox để lưu vào Downloads, mở tệp/thư mục
+/// và dùng mạng LAN thoải mái; vẫn khai báo quyền mạng cho chắc.
+String _macEntitlements({required bool debug}) {
+  final b = StringBuffer()
+    ..write('<?xml version="1.0" encoding="UTF-8"?>\n')
+    ..write('<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+        '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n')
+    ..write('<plist version="1.0">\n<dict>\n')
+    ..write('\t<key>com.apple.security.app-sandbox</key>\n\t<false/>\n')
+    ..write('\t<key>com.apple.security.network.client</key>\n\t<true/>\n')
+    ..write('\t<key>com.apple.security.network.server</key>\n\t<true/>\n');
+  if (debug) b.write('\t<key>com.apple.security.cs.allow-jit</key>\n\t<true/>\n');
+  b.write('</dict>\n</plist>\n');
+  return b.toString();
+}
+
+const _macPlistExtra = '\t<key>CFBundleDisplayName</key>\n'
+    '\t<string>Gửi Nhanh</string>\n'
+    '\t<key>NSLocalNetworkUsageDescription</key>\n'
+    '\t<string>Gửi Nhanh cần tìm và kết nối các thiết bị trong cùng mạng Wi-Fi để gửi và nhận tệp.</string>\n';
+
+const _macWindowAnchor = 'RegisterGeneratedPlugins(registry: flutterViewController)';
+const _macWindowExtra = '\n\n    self.title = "Gửi Nhanh"\n    self.minSize = NSSize(width: 420, height: 600)';
+
+int _patchMacos() {
+  if (!Directory('macos/Runner').existsSync()) return 0;
+  var n = 0;
+
+  for (final debug in [false, true]) {
+    final f = File(debug ? 'macos/Runner/DebugProfile.entitlements' : 'macos/Runner/Release.entitlements');
+    if (f.existsSync()) {
+      f.writeAsStringSync(_macEntitlements(debug: debug));
+      n++;
+    }
+  }
+
+  final plist = File('macos/Runner/Info.plist');
+  if (plist.existsSync()) {
+    var s = plist.readAsStringSync();
+    final close = s.lastIndexOf('</dict>');
+    if (!s.contains('NSLocalNetworkUsageDescription') && close > 0) {
+      s = '${s.substring(0, close)}$_macPlistExtra${s.substring(close)}';
+      plist.writeAsStringSync(s);
+      n++;
+    }
+  }
+
+  final appInfo = File('macos/Runner/Configs/AppInfo.xcconfig');
+  if (appInfo.existsSync()) {
+    final s = appInfo.readAsStringSync();
+    final out = s.replaceFirst('PRODUCT_NAME = gui_nhanh', 'PRODUCT_NAME = GuiNhanh');
+    if (out != s) {
+      appInfo.writeAsStringSync(out);
+      n++;
+    }
+  }
+
+  final window = File('macos/Runner/MainFlutterWindow.swift');
+  if (window.existsSync()) {
+    final s = window.readAsStringSync();
+    if (s.contains(_macWindowAnchor) && !s.contains('self.title')) {
+      window.writeAsStringSync(s.replaceFirst(_macWindowAnchor, '$_macWindowAnchor$_macWindowExtra'));
+      n++;
+    }
+  }
+
+  stdout.writeln('- Đã vá các tệp macOS ($n tệp).');
+  return n;
 }

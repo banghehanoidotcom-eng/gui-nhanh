@@ -11,6 +11,8 @@ import 'widgets.dart';
 class SettingsTab extends StatelessWidget {
   const SettingsTab({super.key});
 
+  static bool get _isDesktop => Platform.isWindows || Platform.isMacOS;
+
   Future<void> _editAlias(BuildContext context) async {
     final app = AppState.instance;
     final v = await showTextInputDialog(
@@ -109,8 +111,8 @@ class SettingsTab extends StatelessWidget {
                           leading: const Icon(Icons.folder_outlined),
                           title: const Text('Thư mục lưu'),
                           subtitle: Text(app.saveDir),
-                          trailing: Platform.isWindows ? const Icon(Icons.edit_outlined) : null,
-                          onTap: Platform.isWindows ? _pickSaveDir : null,
+                          trailing: _isDesktop ? const Icon(Icons.edit_outlined) : null,
+                          onTap: _isDesktop ? _pickSaveDir : null,
                         ),
                         if (app.settings.customSaveDir != null)
                           ListTile(
@@ -147,7 +149,8 @@ class SettingsTab extends StatelessWidget {
                   Text(
                     'Mẹo: nếu không thấy thiết bị, hãy chắc chắn cả hai cùng một mạng Wi-Fi, '
                     'Wi-Fi không bật "cách ly thiết bị" (thường gặp ở Wi-Fi khách/quán cà phê), '
-                    'và trên Windows đã cho phép ứng dụng qua tường lửa.',
+                    'trên Windows đã cho phép ứng dụng qua tường lửa, và trên Mac đã cho phép '
+                    '"Mạng cục bộ" (Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Mạng cục bộ).',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],

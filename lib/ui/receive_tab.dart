@@ -146,7 +146,7 @@ class _HistoryTile extends StatelessWidget {
         ),
         subtitle: Text('$sizeText · từ ${entry.from} · ${formatTime(entry.time)}'),
         onTap: () => app.openHistoryEntry(entry),
-        trailing: (!isText && Platform.isWindows && entry.path != null)
+        trailing: (!isText && PlatformBridge.canOpenFolder && entry.path != null)
             ? IconButton(
                 tooltip: 'Hiện trong thư mục',
                 icon: const Icon(Icons.folder_open_outlined),
@@ -197,7 +197,11 @@ class _PulseAvatarState extends State<_PulseAvatar> with SingleTickerProviderSta
             height: 88,
             decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             child: Icon(
-              Platform.isAndroid ? Icons.smartphone : Icons.computer,
+              Platform.isAndroid
+                  ? Icons.smartphone
+                  : Platform.isMacOS
+                      ? Icons.laptop_mac
+                      : Icons.computer,
               color: widget.active ? cs.onPrimary : cs.onError,
               size: 42,
             ),

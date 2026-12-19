@@ -1,6 +1,6 @@
 # Gửi Nhanh
 
-Ứng dụng gửi tệp qua mạng Wi-Fi/LAN giữa **Windows** và **Android**, giống LocalSend.
+Ứng dụng gửi tệp qua mạng Wi-Fi/LAN giữa **Windows**, **macOS** và **Android**, giống LocalSend.
 Không cần Internet, không cần tài khoản, không giới hạn dung lượng. Tệp đi thẳng từ máy này sang máy kia.
 
 Gửi Nhanh dùng **giao thức LocalSend v2**, nên gửi và nhận được với cả ứng dụng **LocalSend gốc**
@@ -23,6 +23,7 @@ Gửi Nhanh dùng **giao thức LocalSend v2**, nên gửi và nhận được v
 Tệp nhận được lưu ở:
 - **Android:** `Bộ nhớ trong/Download/GuiNhanh`
 - **Windows:** `Downloads\GuiNhanh` (đổi được trong Cài đặt)
+- **macOS:** `Downloads/GuiNhanh` (đổi được trong Cài đặt)
 
 ---
 
@@ -44,6 +45,7 @@ GitHub sẽ build giúp bạn cả **APK cho Android** lẫn **bản chạy cho 
 5. Về trang chính của repo, xem cột bên phải, mục **Releases**, rồi tải:
    - `GuiNhanh.apk`: mở trên điện thoại để cài. Nếu được hỏi, cho phép "cài ứng dụng không rõ nguồn gốc".
    - `GuiNhanh-Windows.zip`: giải nén và chạy `GuiNhanh.exe`.
+   - `GuiNhanh-macOS.dmg`: mở ra, kéo **GuiNhanh** vào thư mục **Applications**.
 
    Nếu chưa thấy mục Releases, mở lượt chạy trong tab **Actions** rồi tải ở phần **Artifacts** cuối trang.
 
@@ -84,6 +86,17 @@ flutter build windows --release  # -> build/windows/x64/runner/Release/
 
 Không thấy thiết bị? Bấm nút **làm mới**, hoặc bấm nút **thêm bằng IP**.
 Địa chỉ IP hiện ở tab **Nhận** của máy kia.
+
+## Mở app trên Mac lần đầu
+
+App không mua chứng chỉ nhà phát triển của Apple, nên lần đầu macOS sẽ chặn:
+1. Mở **GuiNhanh** trong Applications. macOS báo không mở được, bấm **Done** (Xong).
+2. Vào **Cài đặt hệ thống → Quyền riêng tư & Bảo mật**, kéo xuống phần **Bảo mật**,
+   bấm **Vẫn mở** (*Open Anyway*), nhập mật khẩu máy. Nút này chỉ hiện khoảng 1 giờ sau lần mở bị chặn.
+3. Khi macOS hỏi cho phép tìm thiết bị trong **mạng cục bộ** và nhận kết nối đến, bấm **Cho phép**.
+   Lỡ từ chối thì bật lại ở *Quyền riêng tư & Bảo mật → Mạng cục bộ*.
+
+Những lần sau chỉ cần mở bình thường.
 
 ## Lưu ý quan trọng
 

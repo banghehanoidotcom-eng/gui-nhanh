@@ -124,22 +124,32 @@ class PlatformBridge {
   static Future<void> openFile(String path) async {
     if (Platform.isWindows) {
       await Process.start('explorer.exe', [path], mode: ProcessStartMode.detached);
+    } else if (Platform.isMacOS) {
+      await Process.run('open', [path]);
     } else {
       await OpenFilex.open(path);
     }
   }
 
-  static bool get canOpenFolder => Platform.isWindows;
+  /// Máy tính (Windows, macOS) mở được thư mục bằng trình quản lý tệp.
+  static bool get canOpenFolder => Platform.isWindows || Platform.isMacOS;
 
   static Future<void> openFolder(String path) async {
-    if (!Platform.isWindows) return;
+    if (!canOpenFolder) return;
     await Directory(path).create(recursive: true);
-    await Process.start('explorer.exe', [path], mode: ProcessStartMode.detached);
+    if (Platform.isWindows) {
+      await Process.start('explorer.exe', [path], mode: ProcessStartMode.detached);
+    } else {
+      await Process.run('open', [path]);
+    }
   }
 
-  /// Mở thư mục chứa tệp và chọn sẵn tệp đó (Windows).
+  /// Mở thư mục chứa tệp và chọn sẵn tệp đó (Windows Explorer / macOS Finder).
   static Future<void> revealFile(String path) async {
-    if (!Platform.isWindows) return;
-    await Process.start('explorer.exe', ['/select,', path], mode: ProcessStartMode.detached);
+    if (Platform.isWindows) {
+      await Process.start('explorer.exe', ['/select,', path], mode: ProcessStartMode.detached);
+    } else if (Platform.isMacOS) {
+      await Process.run('open', ['-R', path]);
+    }
   }
 }

@@ -3,7 +3,8 @@ name: Build Gui Nhanh
 # Chạy mỗi khi đẩy code lên nhánh main/master, hoặc bấm "Run workflow" trong tab Actions.
 on:
   push:
-    branches: [main, master]
+    # build/... : nhánh thử nghiệm, chỉ build để kiểm tra, không tạo bản phát hành.
+    branches: [main, master, 'build/**']
   workflow_dispatch:
 
 permissions:
@@ -117,10 +118,57 @@ jobs:
           name: GuiNhanh-Windows
           path: GuiNhanh-Windows.zip
 
-  # Gom 2 tệp vào trang Releases để tải thẳng trên điện thoại/máy tính.
+  macos:
+    name: macOS (DMG)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Tao thu muc macOS
+        run: flutter create --platforms=macos --org com.guinhanh --project-name gui_nhanh .
+
+      - name: Tai thu vien
+        run: flutter pub get
+
+      - name: Va cau hinh macOS
+        run: dart run tool/setup_platforms.dart
+
+      - name: Tao icon
+        continue-on-error: true
+        run: dart run flutter_launcher_icons -f tool/icons_macos.yaml
+
+      - name: Build macOS
+        run: flutter build macos --release
+
+      - name: Dong goi DMG
+        run: |
+          APP="build/macos/Build/Products/Release/GuiNhanh.app"
+          test -d "$APP" || { echo "Khong thay $APP"; ls build/macos/Build/Products/Release; exit 1; }
+          mkdir -p dmg
+          ditto "$APP" "dmg/GuiNhanh.app"
+          ln -s /Applications dmg/Applications
+          for i in 1 2 3; do
+            if hdiutil create -volname "Gui Nhanh" -srcfolder dmg -ov -format UDZO GuiNhanh-macOS.dmg; then break; fi
+            echo "hdiutil loi (lan $i), thu lai..."
+            sleep 15
+          done
+          test -f GuiNhanh-macOS.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GuiNhanh-macOS
+          path: GuiNhanh-macOS.dmg
+
+  # Gom các tệp vào trang Releases để tải thẳng trên điện thoại/máy tính.
   release:
     name: Tao ban phat hanh
-    needs: [android, windows]
+    needs: [android, windows, macos]
+    if: github.ref_name == 'main' || github.ref_name == 'master'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -137,6 +185,8 @@ jobs:
           body: |
             - **GuiNhanh.apk**: cài trên điện thoại Android.
             - **GuiNhanh-Windows.zip**: giải nén rồi chạy GuiNhanh.exe trên Windows 10/11.
+            - **GuiNhanh-macOS.dmg**: mở ra, kéo Gửi Nhanh vào Applications (macOS 12 trở lên, chip Intel và Apple).
           files: |
             dist/GuiNhanh.apk
             dist/GuiNhanh-Windows.zip
+            dist/GuiNhanh-macOS.dmg

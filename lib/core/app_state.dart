@@ -59,7 +59,13 @@ class AppState extends ChangeNotifier {
   DeviceInfo get myInfo => DeviceInfo(
         alias: settings.alias,
         version: kProtocolVersion,
-        deviceModel: Platform.isAndroid ? 'Android' : (Platform.isWindows ? 'Windows' : Platform.operatingSystem),
+        deviceModel: Platform.isAndroid
+            ? 'Android'
+            : Platform.isWindows
+                ? 'Windows'
+                : Platform.isMacOS
+                    ? 'macOS'
+                    : Platform.operatingSystem,
         deviceType: (Platform.isAndroid || Platform.isIOS) ? DeviceType.mobile : DeviceType.desktop,
         fingerprint: settings.fingerprint,
         port: settings.port,
