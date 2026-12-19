@@ -109,6 +109,25 @@ jobs:
             Write-Host "Da kem $dll"
           }
 
+      - name: Chay thu app (smoke test)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "build/windows/x64/runner/Release/GuiNhanh.exe" -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 2
+            if ($p.HasExited) { Write-Host "App da thoat, ma: $($p.ExitCode)"; break }
+            try {
+              $r = Invoke-RestMethod -Uri "http://127.0.0.1:53317/api/localsend/v2/info" -TimeoutSec 2
+              $r | ConvertTo-Json -Compress
+              $ok = $true
+              break
+            } catch {}
+          }
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          if ($ok) { Write-Host "SMOKE: APP CHAY OK" } else { Write-Host "SMOKE: APP KHONG PHAN HOI"; exit 1 }
+
       - name: Nen thanh zip
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath GuiNhanh-Windows.zip
@@ -144,6 +163,24 @@ jobs:
 
       - name: Build macOS
         run: flutter build macos --release
+
+      - name: Chay thu app (smoke test)
+        continue-on-error: true
+        run: |
+          APP="build/macos/Build/Products/Release/GuiNhanh.app"
+          echo "== Quyen (entitlements) =="; codesign -d --entitlements :- "$APP" 2>/dev/null || true
+          echo "== Info.plist =="; plutil -p "$APP/Contents/Info.plist" | grep -E "CFBundleDisplayName|CFBundleName|NSLocalNetwork|LSMinimumSystemVersion" || true
+          echo "== Kien truc CPU: $(lipo -archs "$APP/Contents/MacOS/GuiNhanh")"
+          "$APP/Contents/MacOS/GuiNhanh" > app.log 2>&1 &
+          PID=$!
+          OK=0
+          for i in $(seq 1 30); do
+            if curl -s -m 2 http://127.0.0.1:53317/api/localsend/v2/info; then echo; OK=1; break; fi
+            sleep 2
+          done
+          kill $PID 2>/dev/null || true
+          tail -20 app.log || true
+          if [ $OK = 1 ]; then echo "SMOKE: APP CHAY OK"; else echo "SMOKE: APP KHONG PHAN HOI"; exit 1; fi
 
       - name: Dong goi DMG
         run: |
