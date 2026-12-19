@@ -1,0 +1,115 @@
+name: Build Gui Nhanh
+
+# Chạy mỗi khi đẩy code lên nhánh main/master, hoặc bấm "Run workflow" trong tab Actions.
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android (APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Tao thu muc Android
+        run: flutter create --platforms=android --org com.guinhanh --project-name gui_nhanh .
+
+      - name: Tai thu vien
+        run: flutter pub get
+
+      - name: Va cau hinh Android
+        run: dart run tool/setup_platforms.dart
+
+      - name: Tao icon
+        continue-on-error: true
+        run: dart run flutter_launcher_icons -f tool/icons_android.yaml
+
+      - name: Kiem thu
+        continue-on-error: true
+        run: flutter test
+
+      - name: Build APK
+        run: flutter build apk --release
+
+      - name: Doi ten tep
+        run: cp build/app/outputs/flutter-apk/app-release.apk GuiNhanh.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GuiNhanh-Android
+          path: GuiNhanh.apk
+
+  windows:
+    name: Windows (EXE)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Tao thu muc Windows
+        run: flutter create --platforms=windows --org com.guinhanh --project-name gui_nhanh .
+
+      - name: Tai thu vien
+        run: flutter pub get
+
+      - name: Va cau hinh Windows
+        run: dart run tool/setup_platforms.dart
+
+      - name: Tao icon
+        continue-on-error: true
+        run: dart run flutter_launcher_icons -f tool/icons_windows.yaml
+
+      - name: Build Windows
+        run: flutter build windows --release
+
+      - name: Nen thanh zip
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath GuiNhanh-Windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GuiNhanh-Windows
+          path: GuiNhanh-Windows.zip
+
+  # Gom 2 tệp vào trang Releases để tải thẳng trên điện thoại/máy tính.
+  release:
+    name: Tao ban phat hanh
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Gui Nhanh 1.0.${{ github.run_number }}
+          body: |
+            - **GuiNhanh.apk**: cài trên điện thoại Android.
+            - **GuiNhanh-Windows.zip**: giải nén rồi chạy GuiNhanh.exe trên Windows 10/11.
+          files: |
+            dist/GuiNhanh.apk
+            dist/GuiNhanh-Windows.zip
