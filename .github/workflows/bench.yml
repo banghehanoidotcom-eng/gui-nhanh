@@ -1,0 +1,24 @@
+name: Do toc do truyen tep
+
+# Chỉ chạy trên nhánh perf/... (thử nghiệm tối ưu) hoặc khi bấm "Run workflow".
+on:
+  push:
+    branches: ['perf/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Do toc do (localhost)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Gui/nhan that qua localhost
+        run: flutter test test/transfer_test.dart --reporter expanded
