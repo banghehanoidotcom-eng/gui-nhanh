@@ -1,0 +1,24 @@
+name: gui_nhanh
+description: "Gửi Nhanh - chia sẻ tệp trong mạng LAN giữa Windows và Android, tương thích giao thức LocalSend."
+publish_to: 'none'
+version: 1.2.0+3
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  file_picker: ^13.6.3
+  path_provider: ^2.1.5
+  open_filex: ^5.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_launcher_icons: ^0.14.4
+
+flutter:
+  uses-material-design: true

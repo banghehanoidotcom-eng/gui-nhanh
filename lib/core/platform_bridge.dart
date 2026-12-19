@@ -1,0 +1,145 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:open_filex/open_filex.dart';
+
+/// Một tệp được ứng dụng khác chia sẻ sang (đã chép vào bộ nhớ đệm của app).
+class SharedFile {
+  const SharedFile({required this.path, required this.name, required this.size});
+
+  final String path;
+  final String name;
+  final int size;
+}
+
+/// Nội dung nhận được từ menu "Chia sẻ" của Android.
+class SharedPayload {
+  const SharedPayload({required this.files, this.text});
+
+  final List<SharedFile> files;
+  final String? text;
+
+  bool get isEmpty => files.isEmpty && (text ?? '').trim().isEmpty;
+
+  static SharedPayload? fromChannel(Object? raw) {
+    if (raw is! Map) return null;
+    final files = <SharedFile>[];
+    final list = raw['files'];
+    if (list is List) {
+      for (final f in list) {
+        if (f is! Map) continue;
+        final path = f['path'];
+        final name = f['name'];
+        final size = f['size'];
+        if (path is String && name is String) {
+          files.add(SharedFile(path: path, name: name, size: size is int ? size : 0));
+        }
+      }
+    }
+    final text = raw['text'];
+    return SharedPayload(files: files, text: text is String ? text : null);
+  }
+}
+
+/// Các thao tác riêng của từng hệ điều hành.
+/// Phía Android được cài trong MainActivity.kt (kênh "gui_nhanh/native").
+class PlatformBridge {
+  static const MethodChannel _channel = MethodChannel('gui_nhanh/native');
+
+  /// Kênh do runner Windows (flutter_window.cpp) gọi khi có tệp được kéo thả vào cửa sổ.
+  static const MethodChannel _dropChannel = MethodChannel('gui_nhanh/drop');
+
+  static bool get supportsDragDrop => Platform.isWindows;
+
+  /// Lắng nghe tệp/thư mục được kéo thả từ File Explorer (Windows).
+  static void listenForDrops(void Function(List<String> paths) onDrop) {
+    if (!Platform.isWindows) return;
+    _dropChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onDropFiles') {
+        final args = call.arguments;
+        if (args is List) {
+          final paths = args.whereType<String>().where((p) => p.isNotEmpty).toList();
+          if (paths.isNotEmpty) onDrop(paths);
+        }
+      }
+      return null;
+    });
+  }
+
+  /// Lắng nghe nội dung được chia sẻ sang khi app đang mở (Android).
+  static void listenForShares({
+    required void Function(SharedPayload payload) onShare,
+    required void Function(int count) onPreparing,
+  }) {
+    if (!Platform.isAndroid) return;
+    _channel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'onShare':
+          final payload = SharedPayload.fromChannel(call.arguments);
+          if (payload != null && !payload.isEmpty) onShare(payload);
+        case 'onShareLoading':
+          final count = call.arguments;
+          if (count is int) onPreparing(count);
+      }
+      return null;
+    });
+  }
+
+  /// Nội dung đã được chia sẻ lúc mở app (nếu có). Gọi sau [listenForShares].
+  static Future<SharedPayload?> getInitialShare() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final raw = await _channel.invokeMethod<Object?>('getInitialShare');
+      return SharedPayload.fromChannel(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Android lọc gói multicast khi chưa giữ MulticastLock.
+  static Future<void> acquireMulticastLock() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('acquireMulticastLock');
+    } catch (_) {}
+  }
+
+  static Future<void> releaseMulticastLock() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('releaseMulticastLock');
+    } catch (_) {}
+  }
+
+  /// Android 10 trở xuống cần quyền ghi bộ nhớ để lưu vào thư mục Download.
+  static Future<bool> ensureStoragePermission() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return await _channel.invokeMethod<bool>('ensureStoragePermission') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> openFile(String path) async {
+    if (Platform.isWindows) {
+      await Process.start('explorer.exe', [path], mode: ProcessStartMode.detached);
+    } else {
+      await OpenFilex.open(path);
+    }
+  }
+
+  static bool get canOpenFolder => Platform.isWindows;
+
+  static Future<void> openFolder(String path) async {
+    if (!Platform.isWindows) return;
+    await Directory(path).create(recursive: true);
+    await Process.start('explorer.exe', [path], mode: ProcessStartMode.detached);
+  }
+
+  /// Mở thư mục chứa tệp và chọn sẵn tệp đó (Windows).
+  static Future<void> revealFile(String path) async {
+    if (!Platform.isWindows) return;
+    await Process.start('explorer.exe', ['/select,', path], mode: ProcessStartMode.detached);
+  }
+}

@@ -1,0 +1,277 @@
+// Chạy SAU khi `flutter create --platforms=android,windows .`
+//
+//   dart run tool/setup_platforms.dart
+//
+// Script vá các tệp do Flutter sinh ra để Gửi Nhanh chạy đúng:
+//  - Android: quyền mạng/multicast/lưu trữ, cho phép HTTP trong LAN, tên app,
+//    MainActivity (MulticastLock + xin quyền), targetSdk tối đa 36.
+//  - Windows: tiêu đề cửa sổ, tên tệp .exe, thông tin phiên bản.
+import 'dart:io';
+
+const appLabel = 'Gửi Nhanh';
+
+void main() {
+  var changed = 0;
+  changed += _patchManifest();
+  changed += _patchMainActivity();
+  changed += _patchGradle();
+  changed += _patchWindows();
+  stdout.writeln('setup_platforms: xong ($changed tệp được cập nhật).');
+}
+
+int _patchManifest() {
+  final f = File('android/app/src/main/AndroidManifest.xml');
+  if (!f.existsSync()) {
+    stdout.writeln('- Bỏ qua Android (chưa có thư mục android/).');
+    return 0;
+  }
+  var s = f.readAsStringSync();
+  const permissions = [
+    '<uses-permission android:name="android.permission.INTERNET"/>',
+    '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>',
+    '<uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>',
+    '<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>',
+    '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>',
+  ];
+  if (!s.contains('CHANGE_WIFI_MULTICAST_STATE')) {
+    final start = s.indexOf('<manifest');
+    final end = s.indexOf('>', start);
+    if (start < 0 || end < 0) throw StateError('AndroidManifest.xml không hợp lệ');
+    s = '${s.substring(0, end + 1)}\n    ${permissions.join('\n    ')}${s.substring(end + 1)}';
+  }
+  s = s.replaceFirst(RegExp(r'android:label="[^"]*"'), 'android:label="$appLabel"');
+  if (!s.contains('usesCleartextTraffic')) {
+    s = s.replaceFirst(
+      '<application',
+      '<application\n        android:usesCleartextTraffic="true"\n        android:requestLegacyExternalStorage="true"',
+    );
+  }
+  // Chỉ một cửa sổ app: lượt chia sẻ mới đi vào app đang mở thay vì mở bản thứ hai
+  // (bản thứ hai sẽ tranh cổng 53317 với bản đầu).
+  s = s.replaceFirst('android:launchMode="singleTop"', 'android:launchMode="singleTask"');
+  // Hiện Gửi Nhanh trong menu "Chia sẻ" của Android.
+  if (!s.contains('android.intent.action.SEND_MULTIPLE')) {
+    const shareFilters = '''
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
+        ''';
+    final close = s.indexOf('</activity>');
+    if (close < 0) throw StateError('Không tìm thấy </activity> trong AndroidManifest.xml');
+    s = '${s.substring(0, close)}$shareFilters${s.substring(close)}';
+  }
+  f.writeAsStringSync(s);
+  stdout.writeln('- Đã vá ${f.path}');
+  return 1;
+}
+
+int _patchMainActivity() {
+  final root = Directory('android/app/src/main');
+  if (!root.existsSync()) return 0;
+  final candidates = root
+      .listSync(recursive: true)
+      .whereType<File>()
+      .where((f) => f.path.endsWith('MainActivity.kt') || f.path.endsWith('MainActivity.java'))
+      .toList();
+  if (candidates.isEmpty) {
+    stderr.writeln('! Không tìm thấy MainActivity — bỏ qua.');
+    return 0;
+  }
+  final current = candidates.first;
+  final match = RegExp(r'^\s*package\s+([\w.]+)', multiLine: true).firstMatch(current.readAsStringSync());
+  if (match == null) {
+    stderr.writeln('! Không đọc được package của MainActivity — bỏ qua.');
+    return 0;
+  }
+  final pkg = match.group(1)!;
+  final template = File('tool/templates/MainActivity.kt').readAsStringSync();
+  final target = File('${current.parent.path}${Platform.pathSeparator}MainActivity.kt');
+  target.writeAsStringSync(template.replaceFirst('__PACKAGE__', pkg));
+  if (current.path.endsWith('.java')) current.deleteSync();
+  stdout.writeln('- Đã ghi ${target.path} (package $pkg)');
+  return 1;
+}
+
+int _patchGradle() {
+  for (final name in ['android/app/build.gradle.kts', 'android/app/build.gradle']) {
+    final f = File(name);
+    if (!f.existsSync()) continue;
+    final s = f.readAsStringSync();
+    final kts = name.endsWith('.kts');
+    // Android 17 (SDK 37) bắt buộc xin quyền "mạng cục bộ" lúc chạy; giữ targetSdk <= 36.
+    final capped = kts ? 'minOf(flutter.targetSdkVersion, 36)' : 'Math.min(flutter.targetSdkVersion, 36)';
+    final out = s.replaceAllMapped(
+      RegExp(r'targetSdk(Version)?(\s*=\s*|\s+)flutter\.targetSdkVersion'),
+      (m) => 'targetSdk = $capped',
+    );
+    if (out != s) {
+      f.writeAsStringSync(out);
+      stdout.writeln('- Đã giới hạn targetSdk trong ${f.path}');
+      return 1;
+    }
+    stdout.writeln('- ${f.path}: không thấy targetSdk mặc định, giữ nguyên.');
+  }
+  return 0;
+}
+
+int _patchWindows() {
+  var n = 0;
+  final main = File('windows/runner/main.cpp');
+  if (main.existsSync()) {
+    final s = main.readAsStringSync();
+    // "Gửi Nhanh" viết bằng mã \u để trình biên dịch MSVC không lỗi bảng mã.
+    final out = s.replaceAll(RegExp(r'L"gui_nhanh"'), r'L"G\u1eedi Nhanh"');
+    if (out != s) {
+      main.writeAsStringSync(out);
+      n++;
+    }
+  }
+  final cmake = File('windows/CMakeLists.txt');
+  if (cmake.existsSync()) {
+    final s = cmake.readAsStringSync();
+    final out = s.replaceFirst('set(BINARY_NAME "gui_nhanh")', 'set(BINARY_NAME "GuiNhanh")');
+    if (out != s) {
+      cmake.writeAsStringSync(out);
+      n++;
+    }
+  }
+  final rc = File('windows/runner/Runner.rc');
+  if (rc.existsSync()) {
+    final s = rc.readAsStringSync();
+    final out = s
+        .replaceAll('"FileDescription", "gui_nhanh"', '"FileDescription", "Gui Nhanh"')
+        .replaceAll('"ProductName", "gui_nhanh"', '"ProductName", "Gui Nhanh"')
+        .replaceAll('"OriginalFilename", "gui_nhanh.exe"', '"OriginalFilename", "GuiNhanh.exe"');
+    if (out != s) {
+      rc.writeAsStringSync(out);
+      n++;
+    }
+  }
+  n += _patchWindowsDrop();
+  if (main.existsSync()) stdout.writeln('- Đã vá các tệp Windows ($n tệp).');
+  return n;
+}
+
+// -----------------------------------------------------------------------------
+// Windows: kéo thả tệp từ File Explorer vào cửa sổ (Win32 WM_DROPFILES).
+// Mã C++ chèn vào chỉ dùng ký tự ASCII vì runner biên dịch với /W4 /WX.
+
+const _dropMarker = 'GN_DROP_FILES';
+
+const _hIncludeAnchor = '#include <flutter/flutter_view_controller.h>';
+const _hIncludes = r'''
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>''';
+
+const _hMemberAnchor = 'std::unique_ptr<flutter::FlutterViewController> flutter_controller_;';
+const _hMember = r'''
+
+  // GN_DROP_FILES: channel that reports files dropped onto the window.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> drop_channel_;''';
+
+const _cppIncludeAnchor = '#include "flutter_window.h"';
+const _cppHelpers = r'''
+
+// GN_DROP_FILES: drag & drop support for Gui Nhanh.
+#include <shellapi.h>
+
+#include <string>
+
+#ifdef _MSC_VER
+#pragma comment(lib, "shell32.lib")
+#endif
+
+namespace {
+
+std::string GnWideToUtf8(const std::wstring& wide) {
+  if (wide.empty()) {
+    return std::string();
+  }
+  const int size = WideCharToMultiByte(CP_UTF8, 0, wide.data(),
+                                       static_cast<int>(wide.size()), nullptr,
+                                       0, nullptr, nullptr);
+  if (size <= 0) {
+    return std::string();
+  }
+  std::string out(static_cast<size_t>(size), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
+                      out.data(), size, nullptr, nullptr);
+  return out;
+}
+
+}  // namespace''';
+
+const _cppSetupAnchor = 'SetChildContent(flutter_controller_->view()->GetNativeWindow());';
+const _cppSetup = r'''
+
+  // GN_DROP_FILES: accept files dragged from File Explorer.
+  drop_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "gui_nhanh/drop",
+          &flutter::StandardMethodCodec::GetInstance());
+  DragAcceptFiles(GetHandle(), TRUE);
+  // Still allow drops when the app runs as administrator.
+  ChangeWindowMessageFilterEx(GetHandle(), WM_DROPFILES, MSGFLT_ALLOW, nullptr);
+  ChangeWindowMessageFilterEx(GetHandle(), WM_COPYDATA, MSGFLT_ALLOW, nullptr);
+  ChangeWindowMessageFilterEx(GetHandle(), 0x0049, MSGFLT_ALLOW, nullptr);''';
+
+const _cppCaseAnchor = 'case WM_FONTCHANGE:';
+const _cppCase = r'''case WM_DROPFILES: {
+      HDROP drop = reinterpret_cast<HDROP>(wparam);
+      flutter::EncodableList paths;
+      const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+      for (UINT i = 0; i < count; ++i) {
+        const UINT len = DragQueryFileW(drop, i, nullptr, 0);
+        std::wstring path(static_cast<size_t>(len) + 1, L'\0');
+        DragQueryFileW(drop, i, path.data(), len + 1);
+        path.resize(len);
+        paths.push_back(flutter::EncodableValue(GnWideToUtf8(path)));
+      }
+      DragFinish(drop);
+      if (drop_channel_ && flutter_controller_) {
+        drop_channel_->InvokeMethod(
+            "onDropFiles", std::make_unique<flutter::EncodableValue>(paths));
+      }
+      return 0;
+    }
+    ''';
+
+int _patchWindowsDrop() {
+  final header = File('windows/runner/flutter_window.h');
+  final source = File('windows/runner/flutter_window.cpp');
+  if (!header.existsSync() || !source.existsSync()) return 0;
+  var h = header.readAsStringSync();
+  var cpp = source.readAsStringSync();
+  if (h.contains(_dropMarker) && cpp.contains(_dropMarker)) return 0; // đã vá
+
+  // Chỉ vá khi tìm thấy đủ mọi chỗ cần chèn, để không bao giờ làm hỏng bản build.
+  final anchors = {
+    'flutter_window.h: include': h.contains(_hIncludeAnchor),
+    'flutter_window.h: member': h.contains(_hMemberAnchor),
+    'flutter_window.cpp: include': cpp.contains(_cppIncludeAnchor),
+    'flutter_window.cpp: SetChildContent': cpp.contains(_cppSetupAnchor),
+    'flutter_window.cpp: WM_FONTCHANGE': cpp.contains(_cppCaseAnchor),
+  };
+  final missing = anchors.entries.where((e) => !e.value).map((e) => e.key).toList();
+  if (missing.isNotEmpty) {
+    stderr.writeln('! Bỏ qua kéo thả trên Windows: mẫu Flutter khác dự kiến (${missing.join(', ')}).');
+    return 0;
+  }
+
+  h = h.replaceFirst(_hIncludeAnchor, '$_hIncludeAnchor$_hIncludes');
+  h = h.replaceFirst(_hMemberAnchor, '$_hMemberAnchor$_hMember');
+  cpp = cpp.replaceFirst(_cppIncludeAnchor, '$_cppIncludeAnchor$_cppHelpers');
+  cpp = cpp.replaceFirst(_cppSetupAnchor, '$_cppSetupAnchor$_cppSetup');
+  cpp = cpp.replaceFirst(_cppCaseAnchor, '$_cppCase$_cppCaseAnchor');
+  header.writeAsStringSync(h);
+  source.writeAsStringSync(cpp);
+  stdout.writeln('- Đã thêm kéo thả tệp vào cửa sổ Windows.');
+  return 2;
+}
