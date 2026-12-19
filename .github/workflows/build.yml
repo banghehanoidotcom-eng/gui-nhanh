@@ -97,6 +97,17 @@ jobs:
       - name: Build Windows
         run: flutter build windows --release
 
+      - name: Kem thu vien Visual C++
+        # Máy chưa cài "Visual C++ Redistributable" sẽ báo thiếu MSVCP140.dll / VCRUNTIME140.dll.
+        # Đặt sẵn các tệp này cạnh GuiNhanh.exe (Microsoft cho phép triển khai kèm ứng dụng).
+        shell: pwsh
+        run: |
+          $dst = "build/windows/x64/runner/Release"
+          foreach ($dll in @("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")) {
+            Copy-Item -Path "$env:WINDIR\System32\$dll" -Destination $dst -ErrorAction Stop
+            Write-Host "Da kem $dll"
+          }
+
       - name: Nen thanh zip
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath GuiNhanh-Windows.zip
