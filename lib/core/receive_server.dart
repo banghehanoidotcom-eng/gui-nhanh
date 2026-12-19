@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -73,6 +74,9 @@ class ReceiveSession {
 class _Canceled implements Exception {
   const _Canceled();
 }
+
+/// Kích thước khối ghi xuống ổ đĩa khi nhận tệp.
+const int _writeBlockSize = 1 << 20; // 1 MB
 
 /// Máy chủ HTTP nhận tệp, nói giao thức LocalSend v2 (không mã hoá).
 class ReceiveServer extends ChangeNotifier {
@@ -338,17 +342,42 @@ class ReceiveServer extends ChangeNotifier {
 
     File? out;
     RandomAccessFile? raf;
+    Future<void>? pendingWrite;
     try {
       final target = await createUniqueFile(saveDir(), safePathSegments(f.dto.fileName));
       out = target;
       final handle = await target.open(mode: FileMode.write);
       raf = handle;
+
+      // Gom dữ liệu thành khối ~1 MB rồi mới ghi, và ghi song song với việc nhận tiếp.
+      // Ghi từng mẩu nhỏ (vài KB) rồi đứng chờ là rất chậm, nhất là thư mục Download
+      // trên Android (đi qua lớp FUSE) và khi Windows Defender quét từng lần ghi.
+      final buffer = BytesBuilder(copy: false);
+      Object? writeError;
+      Future<void> startWrite(Uint8List block) => handle.writeFrom(block).then<void>(
+            (_) {},
+            onError: (Object e) => writeError = e,
+          );
       await for (final chunk in req) {
         if (!s.isActive) throw const _Canceled();
-        await handle.writeFrom(chunk);
+        buffer.add(chunk);
         f.received += chunk.length;
+        if (buffer.length >= _writeBlockSize) {
+          final block = buffer.takeBytes();
+          final previous = pendingWrite;
+          if (previous != null) await previous; // chỉ chờ khi ổ đĩa chậm hơn mạng
+          final err = writeError;
+          if (err != null) throw err;
+          pendingWrite = startWrite(block);
+        }
         _progress(s);
       }
+      final last = pendingWrite;
+      pendingWrite = null;
+      if (last != null) await last;
+      final err = writeError;
+      if (err != null) throw err;
+      if (buffer.isNotEmpty) await handle.writeFrom(buffer.takeBytes());
       await handle.close();
       raf = null;
       f.status = FileStatus.done;
@@ -358,6 +387,9 @@ class ReceiveServer extends ChangeNotifier {
       notifyListeners();
       await _json(req, 200);
     } catch (e) {
+      try {
+        await pendingWrite;
+      } catch (_) {}
       try {
         await raf?.close();
       } catch (_) {}

@@ -37,7 +37,7 @@ class SendItem {
       name: n,
       size: size,
       mime: mimeFromName(n),
-      open: () => file.openRead(),
+      open: () => _readInBlocks(file),
       localPath: file.path,
     );
   }
@@ -56,6 +56,25 @@ class SendItem {
 
   FileDto toDto() => FileDto(id: id, fileName: name, size: size, fileType: mime, preview: text);
 }
+
+/// Đọc tệp theo khối lớn để gửi qua mạng nhanh hơn.
+Stream<List<int>> _readInBlocks(File file) async* {
+  final raf = await file.open();
+  try {
+    while (true) {
+      final block = await raf.read(_readBlockSize);
+      if (block.isEmpty) break;
+      yield block;
+    }
+  } finally {
+    await raf.close();
+  }
+}
+
+const int _readBlockSize = 512 * 1024;
+
+/// Số tệp gửi cùng lúc (giao thức LocalSend cho phép tải lên song song).
+const int _parallelUploads = 3;
 
 class SendFileProgress {
   SendFileProgress(this.item);
@@ -83,7 +102,7 @@ class SendSession extends ChangeNotifier {
   int pinAttempts = 0;
 
   String? _remoteSessionId;
-  HttpClientRequest? _active;
+  final Set<HttpClientRequest> _active = <HttpClientRequest>{};
   bool _canceled = false;
   DateTime _lastNotify = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -138,7 +157,7 @@ class SendSession extends ChangeNotifier {
         body,
         timeout: const Duration(minutes: 5),
         onRequest: (r) {
-          _active = r;
+          _active.add(r);
           if (state == SendState.connecting) {
             state = SendState.waiting;
             _notify(force: true);
@@ -146,13 +165,13 @@ class SendSession extends ChangeNotifier {
         },
       );
     } catch (e) {
-      _active = null;
+      _active.clear();
       if (_canceled) return;
       _fail('Không kết nối được tới "${target.info.alias}" (${target.ip}).\n'
           'Hãy kiểm tra hai thiết bị đang dùng chung một mạng Wi-Fi.\n\nChi tiết: $e');
       return;
     }
-    _active = null;
+    _active.clear();
     if (_canceled) return;
 
     switch (res.statusCode) {
@@ -203,25 +222,37 @@ class SendSession extends ChangeNotifier {
     state = SendState.sending;
     _notify(force: true);
 
-    for (var i = 0; i < files.length; i++) {
-      final f = files[i];
-      if (_canceled) return;
-      final token = tokens[f.item.id];
-      if (token == null) {
+    final queue = <SendFileProgress>[];
+    for (final f in files) {
+      if (tokens.containsKey(f.item.id)) {
+        queue.add(f);
+      } else {
         f.status = FileStatus.skipped; // bên nhận không chọn tệp này
-        continue;
       }
-      final code = await _uploadOne(client, f, sessionId, token);
-      if (_canceled) return;
-      if (code == 403 || code == 409) {
-        // Phiên đã bị bên nhận huỷ: dừng các tệp còn lại.
-        for (final rest in files.skip(i + 1)) {
-          if (rest.status == FileStatus.queued) {
-            rest.status = FileStatus.failed;
-            rest.error = 'Bên nhận đã huỷ';
-          }
+    }
+
+    // Gửi song song tối đa [_parallelUploads] tệp: nhanh hơn hẳn khi gửi nhiều tệp nhỏ (ảnh).
+    final String sid = sessionId;
+    var next = 0;
+    var receiverStopped = false;
+    Future<void> worker() async {
+      while (!_canceled && !receiverStopped && next < queue.length) {
+        final f = queue[next++];
+        final code = await _uploadOne(client, f, sid, tokens[f.item.id]!);
+        // 403/409: phiên đã bị bên nhận huỷ -> dừng các tệp còn lại.
+        if (code == 403 || code == 409) receiverStopped = true;
+      }
+    }
+
+    final workers = queue.length < _parallelUploads ? queue.length : _parallelUploads;
+    await Future.wait(List<Future<void>>.generate(workers, (_) => worker()));
+    if (_canceled) return;
+    if (receiverStopped) {
+      for (final f in queue) {
+        if (f.status == FileStatus.queued) {
+          f.status = FileStatus.failed;
+          f.error = 'Bên nhận đã huỷ';
         }
-        break;
       }
     }
 
@@ -243,9 +274,10 @@ class SendSession extends ChangeNotifier {
     f.sent = 0;
     _notify(force: true);
     final uri = _uri('upload', {'sessionId': sessionId, 'fileId': f.item.id, 'token': token});
+    HttpClientRequest? req;
     try {
-      final req = await client.postUrl(uri);
-      _active = req;
+      req = await client.postUrl(uri);
+      _active.add(req);
       req.headers.contentType = ContentType.binary;
       req.contentLength = f.item.size;
       await req.addStream(f.item.open().map((chunk) {
@@ -255,7 +287,7 @@ class SendSession extends ChangeNotifier {
       }));
       final res = await req.close();
       await res.drain<void>();
-      _active = null;
+      _active.remove(req);
       if (res.statusCode == 200) {
         f.status = FileStatus.done;
         f.sent = f.item.size;
@@ -266,7 +298,7 @@ class SendSession extends ChangeNotifier {
       _notify(force: true);
       return res.statusCode;
     } catch (e) {
-      _active = null;
+      if (req != null) _active.remove(req);
       f.status = FileStatus.failed;
       f.error = _canceled ? 'Đã huỷ' : e.toString();
       _notify(force: true);
@@ -285,10 +317,12 @@ class SendSession extends ChangeNotifier {
       }
     }
     _notify(force: true);
-    try {
-      _active?.abort();
-    } catch (_) {}
-    _active = null;
+    for (final r in _active.toList()) {
+      try {
+        r.abort();
+      } catch (_) {}
+    }
+    _active.clear();
     final sid = _remoteSessionId;
     final client = createHttpClient(connectTimeout: const Duration(seconds: 3));
     try {
