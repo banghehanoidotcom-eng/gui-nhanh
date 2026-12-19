@@ -26,6 +26,15 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Bo nho dem Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: Tao thu muc Android
         run: flutter create --platforms=android --org com.guinhanh --project-name gui_nhanh .
 
@@ -44,7 +53,14 @@ jobs:
         run: flutter test
 
       - name: Build APK
-        run: flutter build apk --release
+        # Máy chủ thư viện (Maven Central) đôi khi từ chối tạm thời (lỗi 429) -> tự thử lại.
+        run: |
+          for i in 1 2 3; do
+            if flutter build apk --release; then exit 0; fi
+            echo "Build APK lỗi (lần $i). Thử lại sau $((i * 60)) giây..."
+            sleep $((i * 60))
+          done
+          exit 1
 
       - name: Doi ten tep
         run: cp build/app/outputs/flutter-apk/app-release.apk GuiNhanh.apk

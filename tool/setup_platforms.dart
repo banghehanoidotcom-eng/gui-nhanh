@@ -166,20 +166,16 @@ int _patchWindows() {
 const _dropMarker = 'GN_DROP_FILES';
 
 const _hIncludeAnchor = '#include <flutter/flutter_view_controller.h>';
-const _hIncludes = r'''
-#include <flutter/method_channel.h>
-#include <flutter/standard_method_codec.h>''';
+// Lưu ý: Dart bỏ dòng trống đầu tiên của chuỗi ''' nên các đoạn dưới đây không bắt đầu bằng
+// dòng trống; dấu xuống dòng được thêm tường minh lúc chèn.
+const _hIncludes = '#include <flutter/method_channel.h>\n#include <flutter/standard_method_codec.h>';
 
 const _hMemberAnchor = 'std::unique_ptr<flutter::FlutterViewController> flutter_controller_;';
-const _hMember = r'''
-
-  // GN_DROP_FILES: channel that reports files dropped onto the window.
+const _hMember = r'''  // GN_DROP_FILES: channel that reports files dropped onto the window.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> drop_channel_;''';
 
 const _cppIncludeAnchor = '#include "flutter_window.h"';
-const _cppHelpers = r'''
-
-// GN_DROP_FILES: drag & drop support for Gui Nhanh.
+const _cppHelpers = r'''// GN_DROP_FILES: drag & drop support for Gui Nhanh.
 #include <shellapi.h>
 
 #include <string>
@@ -209,9 +205,7 @@ std::string GnWideToUtf8(const std::wstring& wide) {
 }  // namespace''';
 
 const _cppSetupAnchor = 'SetChildContent(flutter_controller_->view()->GetNativeWindow());';
-const _cppSetup = r'''
-
-  // GN_DROP_FILES: accept files dragged from File Explorer.
+const _cppSetup = r'''  // GN_DROP_FILES: accept files dragged from File Explorer.
   drop_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), "gui_nhanh/drop",
@@ -240,8 +234,7 @@ const _cppCase = r'''case WM_DROPFILES: {
             "onDropFiles", std::make_unique<flutter::EncodableValue>(paths));
       }
       return 0;
-    }
-    ''';
+    }''';
 
 int _patchWindowsDrop() {
   final header = File('windows/runner/flutter_window.h');
@@ -265,11 +258,11 @@ int _patchWindowsDrop() {
     return 0;
   }
 
-  h = h.replaceFirst(_hIncludeAnchor, '$_hIncludeAnchor$_hIncludes');
-  h = h.replaceFirst(_hMemberAnchor, '$_hMemberAnchor$_hMember');
-  cpp = cpp.replaceFirst(_cppIncludeAnchor, '$_cppIncludeAnchor$_cppHelpers');
-  cpp = cpp.replaceFirst(_cppSetupAnchor, '$_cppSetupAnchor$_cppSetup');
-  cpp = cpp.replaceFirst(_cppCaseAnchor, '$_cppCase$_cppCaseAnchor');
+  h = h.replaceFirst(_hIncludeAnchor, '$_hIncludeAnchor\n$_hIncludes');
+  h = h.replaceFirst(_hMemberAnchor, '$_hMemberAnchor\n\n$_hMember');
+  cpp = cpp.replaceFirst(_cppIncludeAnchor, '$_cppIncludeAnchor\n\n$_cppHelpers\n');
+  cpp = cpp.replaceFirst(_cppSetupAnchor, '$_cppSetupAnchor\n\n$_cppSetup');
+  cpp = cpp.replaceFirst(_cppCaseAnchor, '$_cppCase\n    $_cppCaseAnchor');
   header.writeAsStringSync(h);
   source.writeAsStringSync(cpp);
   stdout.writeln('- Đã thêm kéo thả tệp vào cửa sổ Windows.');
