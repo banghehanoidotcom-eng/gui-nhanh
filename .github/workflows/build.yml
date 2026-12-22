@@ -227,7 +227,12 @@ jobs:
   release:
     name: Tao ban phat hanh
     needs: [android, windows, macos]
-    if: github.ref_name == 'main' || github.ref_name == 'master'
+    # Vẫn phát hành APK + Windows khi máy build macOS của GitHub bị kẹt hàng chờ hoặc lỗi.
+    if: >-
+      always() &&
+      (github.ref_name == 'main' || github.ref_name == 'master') &&
+      needs.android.result == 'success' &&
+      needs.windows.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -245,6 +250,7 @@ jobs:
             - **GuiNhanh.apk**: cài trên điện thoại Android.
             - **GuiNhanh-Windows.zip**: giải nén rồi chạy GuiNhanh.exe trên Windows 10/11.
             - **GuiNhanh-macOS.dmg**: mở ra, kéo Gửi Nhanh vào Applications (macOS 12 trở lên, chip Intel và Apple).
+          fail_on_unmatched_files: false
           files: |
             dist/GuiNhanh.apk
             dist/GuiNhanh-Windows.zip
