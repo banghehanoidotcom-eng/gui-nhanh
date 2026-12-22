@@ -78,6 +78,14 @@ void main() {
       onSessionStarted: (_) {},
       onText: (_, __) {},
       onFileSaved: (_, __) {},
+      // Giống bước "đưa vào Thư viện" của Android: chỉ chuyển tệp có tên chứa "thu_vien".
+      finalizeFile: (path, dto) async {
+        if (!path.contains('thu_vien')) return path;
+        final gallery = Directory('${tmp.path}/gallery')..createSync(recursive: true);
+        final dest = '${gallery.path}/${path.split('/').last}';
+        await File(path).rename(dest);
+        return dest;
+      },
     );
     await server.start();
   });
@@ -133,6 +141,23 @@ void main() {
     print('[TOC DO] $count tep nho: ${(count / secs).toStringAsFixed(0)} tep/s, '
         '${(totalMb / secs).toStringAsFixed(1)} MB/s (${secs.toStringAsFixed(2)} s)');
   }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('bước hoàn tất: ảnh được chuyển vào "thư viện", tệp khác giữ nguyên', () async {
+    final img = await _makeFile('${tmp.path}/thu_vien_anh.jpg', 300 * 1024, 3);
+    final txt = await _makeFile('${tmp.path}/ghi_chu.txt', 1000, 4);
+    final (session, _) = await send([
+      SendItem.file(img, size: await img.length()),
+      SendItem.file(txt, size: await txt.length()),
+    ]);
+    expect(session.state, SendState.finished, reason: session.error);
+    final movedImg = File('${tmp.path}/gallery/thu_vien_anh.jpg');
+    expect(await movedImg.exists(), isTrue, reason: 'ảnh phải nằm trong thư mục thư viện');
+    expect(await File('${recvDir.path}/thu_vien_anh.jpg').exists(), isFalse);
+    expect(await _sameContent(img, movedImg), isTrue);
+    expect(await File('${recvDir.path}/ghi_chu.txt').exists(), isTrue);
+    final received = server.session!.files.values.toList();
+    expect(received.firstWhere((f) => f.dto.fileName == 'thu_vien_anh.jpg').savedPath, movedImg.path);
+  });
 
   test('gửi tin nhắn văn bản (trả 204, không cần tải tệp)', () async {
     final (session, _) = await send([SendItem.text('Xin chào từ Gửi Nhanh')]);

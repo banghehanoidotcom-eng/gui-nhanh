@@ -96,6 +96,16 @@ class SettingsTab extends StatelessWidget {
                           value: app.settings.autoAccept,
                           onChanged: app.setAutoAccept,
                         ),
+                        if (Platform.isAndroid) ...[
+                          const Divider(height: 1),
+                          SwitchListTile(
+                            secondary: const Icon(Icons.photo_library_outlined),
+                            title: const Text('Đưa ảnh & video vào Thư viện'),
+                            subtitle: const Text('Lưu vào album GuiNhanh để xem ngay trong Thư viện / Google Photos'),
+                            value: app.settings.saveMediaToGallery,
+                            onChanged: app.setSaveMediaToGallery,
+                          ),
+                        ],
                         const Divider(height: 1),
                         ListTile(
                           leading: const Icon(Icons.lock_outline),

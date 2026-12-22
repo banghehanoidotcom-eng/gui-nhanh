@@ -81,7 +81,11 @@ class ReceiveTab extends StatelessWidget {
                         ListTile(
                           leading: const Icon(Icons.folder_outlined),
                           title: const Text('Tệp được lưu vào'),
-                          subtitle: Text(app.saveDir),
+                          subtitle: Text(
+                            (Platform.isAndroid && app.settings.saveMediaToGallery)
+                                ? '${app.saveDir}\nẢnh & video: Thư viện → album GuiNhanh'
+                                : app.saveDir,
+                          ),
                           trailing: PlatformBridge.canOpenFolder
                               ? IconButton(
                                   tooltip: 'Mở thư mục',

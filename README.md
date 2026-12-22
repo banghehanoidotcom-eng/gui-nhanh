@@ -26,7 +26,8 @@ Gửi Nhanh dùng **giao thức LocalSend v2**, nên gửi và nhận được v
 - Giao diện tiếng Việt, tự đổi sáng/tối theo hệ thống. Điện thoại dùng thanh điều hướng dưới, Windows dùng thanh bên.
 
 Tệp nhận được lưu ở:
-- **Android:** `Bộ nhớ trong/Download/GuiNhanh`
+- **Android:** ảnh và video tự vào **Thư viện** (album **GuiNhanh**, thư mục `Pictures/GuiNhanh`);
+  các tệp khác ở `Bộ nhớ trong/Download/GuiNhanh`. Tắt được trong Cài đặt → "Đưa ảnh & video vào Thư viện".
 - **Windows:** `Downloads\GuiNhanh` (đổi được trong Cài đặt)
 - **macOS:** `Downloads/GuiNhanh` (đổi được trong Cài đặt)
 

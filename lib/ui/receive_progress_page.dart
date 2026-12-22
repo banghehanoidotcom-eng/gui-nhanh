@@ -138,7 +138,12 @@ class _Header extends StatelessWidget {
         icon = failed == 0 ? Icons.check_circle : Icons.warning_amber_rounded;
         color = failed == 0 ? cs.primary : cs.error;
         title = failed == 0 ? 'Đã nhận xong!' : 'Nhận xong, có $failed tệp lỗi';
-        subtitle = 'Lưu tại: ${AppState.instance.saveDir}';
+        final inGallery = s.files.values.where((f) => PlatformBridge.isInGallery(f.savedPath)).length;
+        final elsewhere = s.doneCount - inGallery;
+        subtitle = [
+          if (inGallery > 0) '$inGallery ảnh/video đã vào Thư viện (album GuiNhanh)',
+          if (elsewhere > 0) '$elsewhere tệp lưu tại: ${AppState.instance.saveDir}',
+        ].join('\n');
       case ReceiveState.canceledBySender:
         icon = Icons.cancel_outlined;
         color = cs.error;

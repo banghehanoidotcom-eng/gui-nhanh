@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
 
+import 'utils.dart';
+
 /// Một tệp được ứng dụng khác chia sẻ sang (đã chép vào bộ nhớ đệm của app).
 class SharedFile {
   const SharedFile({required this.path, required this.name, required this.size});
@@ -161,6 +163,37 @@ class PlatformBridge {
 
   /// Máy tính (Windows, macOS) mở được thư mục bằng trình quản lý tệp.
   static bool get canOpenFolder => Platform.isWindows || Platform.isMacOS;
+
+  /// Album "GuiNhanh" trong Thư viện của Android (thư mục chuẩn Pictures).
+  static const String androidGalleryDir = '/storage/emulated/0/Pictures/GuiNhanh';
+
+  /// Android: chuyển ảnh/video vừa nhận vào Thư viện rồi báo cho hệ thống quét.
+  /// Lỗi ở bất kỳ bước nào thì giữ nguyên tệp và trả về đường dẫn cũ.
+  static Future<String> moveToGallery(String path, String mime) async {
+    if (!Platform.isAndroid) return path;
+    try {
+      await Directory(androidGalleryDir).create(recursive: true);
+      final dest = await freePath(androidGalleryDir, baseName(path));
+      final source = File(path);
+      try {
+        await source.rename(dest);
+      } on FileSystemException {
+        // Không đổi chỗ được (khác phân vùng / bị chặn): chép rồi xoá bản cũ.
+        await source.copy(dest);
+        try {
+          await source.delete();
+        } catch (_) {}
+      }
+      try {
+        await _channel.invokeMethod<bool>('scanMedia', <String, String>{'path': dest, 'mime': mime});
+      } catch (_) {}
+      return dest;
+    } catch (_) {
+      return path;
+    }
+  }
+
+  static bool isInGallery(String? path) => path != null && path.startsWith(androidGalleryDir);
 
   static Future<void> openFolder(String path) async {
     if (!canOpenFolder) return;

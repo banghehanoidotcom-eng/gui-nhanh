@@ -90,6 +90,7 @@ class ReceiveServer extends ChangeNotifier {
     required this.onSessionStarted,
     required this.onText,
     required this.onFileSaved,
+    this.finalizeFile,
   });
 
   final DeviceInfo Function() myInfo;
@@ -103,6 +104,10 @@ class ReceiveServer extends ChangeNotifier {
   final void Function(ReceiveSession session) onSessionStarted;
   final void Function(DeviceInfo sender, String text) onText;
   final void Function(ReceiveSession session, ReceiveFile file) onFileSaved;
+
+  /// Chạy sau khi một tệp đã nhận xong (ví dụ: chuyển ảnh/video vào Thư viện Android).
+  /// Trả về đường dẫn cuối cùng của tệp.
+  final Future<String> Function(String path, FileDto dto)? finalizeFile;
 
   HttpServer? _server;
   DateTime _lastNotify = DateTime.fromMillisecondsSinceEpoch(0);
@@ -380,8 +385,17 @@ class ReceiveServer extends ChangeNotifier {
       if (buffer.isNotEmpty) await handle.writeFrom(buffer.takeBytes());
       await handle.close();
       raf = null;
+      var finalPath = target.path;
+      final finalize = finalizeFile;
+      if (finalize != null) {
+        try {
+          finalPath = await finalize(target.path, f.dto);
+        } catch (_) {
+          // Giữ tệp ở chỗ cũ nếu bước hoàn tất lỗi.
+        }
+      }
       f.status = FileStatus.done;
-      f.savedPath = target.path;
+      f.savedPath = finalPath;
       onFileSaved(s, f);
       if (s.isActive && s.allSettled) s.state = ReceiveState.finished;
       notifyListeners();

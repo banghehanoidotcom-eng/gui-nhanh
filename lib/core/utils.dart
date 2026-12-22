@@ -160,6 +160,18 @@ Future<File> createUniqueFile(String baseDir, List<String> segments) async {
   throw FileSystemException('Không tạo được tệp', joinPath(dir, name));
 }
 
+/// Đường dẫn chưa tồn tại trong [dir] cho tên [name] (thêm " (1)", " (2)"... nếu trùng).
+Future<String> freePath(String dir, String name) async {
+  final dot = name.lastIndexOf('.');
+  final stem = dot > 0 ? name.substring(0, dot) : name;
+  final ext = dot > 0 ? name.substring(dot) : '';
+  for (var n = 0; n < 10000; n++) {
+    final candidate = joinPath(dir, n == 0 ? name : '$stem ($n)$ext');
+    if (await FileSystemEntity.type(candidate) == FileSystemEntityType.notFound) return candidate;
+  }
+  return joinPath(dir, '$stem ${randomId(6)}$ext');
+}
+
 int _ipScore(String ip) {
   if (ip.startsWith('192.168.')) return 3;
   if (ip.startsWith('10.')) return 2;

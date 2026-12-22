@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -25,6 +26,7 @@ import java.util.concurrent.Executors
  *  - giữ MulticastLock để nhận được gói tìm thiết bị (UDP multicast)
  *  - xin quyền ghi bộ nhớ trên Android 10 trở xuống
  *  - nhận tệp/văn bản từ menu "Chia sẻ" của ứng dụng khác (Thư viện ảnh, Zalo, Chrome...)
+ *  - báo cho Thư viện quét ảnh/video vừa nhận (scanMedia)
  */
 class MainActivity : FlutterActivity() {
     private var multicastLock: WifiManager.MulticastLock? = null
@@ -51,6 +53,22 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "ensureStoragePermission" -> ensureStoragePermission(result)
+                "scanMedia" -> {
+                    // Báo cho Thư viện biết có ảnh/video mới (bắt buộc trên Android 10 trở xuống).
+                    val path = call.argument<String>("path")
+                    val mime = call.argument<String>("mime")
+                    if (path == null) {
+                        result.success(false)
+                    } else {
+                        MediaScannerConnection.scanFile(
+                            applicationContext,
+                            arrayOf(path),
+                            if (mime != null) arrayOf(mime) else null,
+                            null
+                        )
+                        result.success(true)
+                    }
+                }
                 "getInitialShare" -> {
                     // Dart đã sẵn sàng: từ giờ chia sẻ mới được đẩy thẳng qua "onShare".
                     dartReady = true

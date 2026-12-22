@@ -14,6 +14,7 @@ class Settings {
     required this.fingerprint,
     required this.customSaveDir,
     required this.autoAccept,
+    required this.saveMediaToGallery,
     required this.pin,
     required this.port,
   }) : _file = file;
@@ -23,6 +24,9 @@ class Settings {
   final String fingerprint;
   String? customSaveDir;
   bool autoAccept;
+
+  /// Android: đưa ảnh/video nhận được vào Thư viện (album GuiNhanh).
+  bool saveMediaToGallery;
   String pin;
   int port;
 
@@ -55,6 +59,7 @@ class Settings {
       fingerprint: readString('fingerprint') ?? randomId(32),
       customSaveDir: readString('saveDir'),
       autoAccept: j['autoAccept'] == true,
+      saveMediaToGallery: j['saveMediaToGallery'] != false,
       pin: readString('pin') ?? '',
       port: (port is int && port > 0 && port < 65536) ? port : kDefaultPort,
     );
@@ -69,6 +74,7 @@ class Settings {
         'fingerprint': fingerprint,
         'saveDir': customSaveDir,
         'autoAccept': autoAccept,
+        'saveMediaToGallery': saveMediaToGallery,
         'pin': pin,
         'port': port,
       }));

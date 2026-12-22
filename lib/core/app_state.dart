@@ -89,6 +89,7 @@ class AppState extends ChangeNotifier {
       onSessionStarted: _openReceivePage,
       onText: _onText,
       onFileSaved: _onFileSaved,
+      finalizeFile: _finalizeReceivedFile,
     );
 
     if (Platform.isAndroid && settings.customSaveDir == null) {
@@ -379,6 +380,14 @@ class AppState extends ChangeNotifier {
     ));
   }
 
+  /// Android: ảnh và video nhận được tự vào Thư viện (nếu bật trong Cài đặt).
+  Future<String> _finalizeReceivedFile(String path, FileDto dto) async {
+    if (!Platform.isAndroid || !settings.saveMediaToGallery) return path;
+    final mime = mimeFromName(path);
+    if (!mime.startsWith('image/') && !mime.startsWith('video/')) return path;
+    return PlatformBridge.moveToGallery(path, mime);
+  }
+
   void _onFileSaved(ReceiveSession session, ReceiveFile file) {
     _addHistory(HistoryEntry(
       fileName: baseName(file.savedPath ?? file.dto.fileName),
@@ -469,6 +478,12 @@ class AppState extends ChangeNotifier {
 
   Future<void> setAutoAccept(bool value) async {
     settings.autoAccept = value;
+    await settings.save();
+    notifyListeners();
+  }
+
+  Future<void> setSaveMediaToGallery(bool value) async {
+    settings.saveMediaToGallery = value;
     await settings.save();
     notifyListeners();
   }
