@@ -21,6 +21,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Log
 import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -329,7 +330,13 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onStop() {
+        Log.i(TransferKeepAlive.TAG, "MainActivity.onStop")
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        Log.i(TransferKeepAlive.TAG, "MainActivity.onDestroy (finishing=$isFinishing)")
         releaseMulticastLock()
         // Giao diện (và phần Dart) bị đóng hẳn -> không còn gì đang truyền.
         TransferKeepAlive.stop(this)
@@ -353,6 +360,7 @@ class MainActivity : FlutterActivity() {
  *  - Wi-Fi lock: Wi-Fi không chuyển sang chế độ tiết kiệm pin.
  */
 object TransferKeepAlive {
+    const val TAG = "GuiNhanhKeepAlive"
     const val CHANNEL_ID = "gui_nhanh_transfer"
     const val NOTIFICATION_ID = 4318
 
@@ -378,8 +386,10 @@ object TransferKeepAlive {
                     app.startService(intent)
                 }
                 serviceStarted = true
+                Log.i(TAG, "start service")
             } catch (e: Exception) {
                 lastStartFailure = System.currentTimeMillis()
+                Log.w(TAG, "start service failed: $e")
             }
         } else if (serviceStarted) {
             try {
@@ -391,6 +401,7 @@ object TransferKeepAlive {
     }
 
     fun stop(context: Context) {
+        Log.i(TAG, "stop (service=$serviceStarted)")
         val app = context.applicationContext
         if (serviceStarted) {
             serviceStarted = false
@@ -506,7 +517,9 @@ class TransferService : Service() {
             } else {
                 startForeground(TransferKeepAlive.NOTIFICATION_ID, notification)
             }
+            Log.i(TransferKeepAlive.TAG, "startForeground ok")
         } catch (e: Exception) {
+            Log.w(TransferKeepAlive.TAG, "startForeground failed: $e")
             TransferKeepAlive.onServiceStopped()
             stopSelf()
         }
@@ -515,11 +528,13 @@ class TransferService : Service() {
 
     // Android 15+: dịch vụ dataSync bị giới hạn 6 giờ mỗi ngày -> tự dừng khi hết hạn mức.
     override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TransferKeepAlive.TAG, "service timeout")
         TransferKeepAlive.onServiceStopped()
         stopSelf()
     }
 
     override fun onDestroy() {
+        Log.i(TransferKeepAlive.TAG, "TransferService.onDestroy")
         TransferKeepAlive.onServiceStopped()
         super.onDestroy()
     }

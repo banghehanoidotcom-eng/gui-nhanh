@@ -127,23 +127,56 @@ def enable_auto_accept():
     return ok
 
 
+def section(text, header, max_lines=40):
+    """Các dòng ngay sau tiêu đề (ví dụ 'Wake Locks: size=2') tới dòng trống."""
+    lines = text.splitlines()
+    for i, ln in enumerate(lines):
+        if ln.strip().startswith(header):
+            out = []
+            for nxt in lines[i + 1:i + 1 + max_lines]:
+                if not nxt.strip():
+                    break
+                out.append(nxt)
+            return '\n'.join(out)
+    return None
+
+
+def fgs_on():
+    return 'isForeground=true' in sh(f'dumpsys activity services {PKG}')
+
+
 def snapshot(prefix):
     services = sh(f'dumpsys activity services {PKG}')
     power = sh('dumpsys power')
     idle = sh('dumpsys deviceidle')
-    notif = sh('dumpsys notification --noredact')
+    notif = sh('cmd notification list')
     wifi = sh('dumpsys wifi')
     for name, text in (('services', services), ('power', power), ('deviceidle', idle),
                        ('notification', notif), ('wifi', wifi)):
         save_log(f'{prefix}-{name}.txt', text)
     state = next((ln.strip() for ln in idle.splitlines() if ln.strip().startswith('mState=')), '?')
+    held = section(power, 'Wake Locks: size=') or ''
+    wifi_held = section(wifi, 'Locks held:')
     return {
         'foreground_service': 'isForeground=true' in services,
-        'wake_lock': 'GuiNhanh:transfer' in power,
-        'wifi_lock': 'GuiNhanh:transfer' in wifi,
-        'notification': 'gui_nhanh_transfer' in notif,
+        'wake_lock': 'GuiNhanh:transfer' in held,
+        'wifi_lock': None if wifi_held is None else 'GuiNhanh:transfer' in wifi_held,
+        'notification': f'|{PKG}|4318|' in notif,
+        'process': sh(f'pidof {PKG}').strip() or None,
         'doze': state,
     }
+
+
+def print_logcat(since):
+    """In nhật ký hệ thống liên quan tới app từ thời điểm `since` (định dạng MM-DD HH:MM:SS.mmm)."""
+    text = adb('logcat', '-d', '-v', 'time', '-T', since, timeout=60)
+    keys = ('GuiNhanh', 'gui_nhanh', 'guinhanh', 'flutter', 'AndroidRuntime', 'FATAL', 'TransferService',
+            'ActivityManager', 'ActivityTaskManager', 'DeviceIdle', 'NetworkPolicy', 'Freezer', 'lowmemorykiller')
+    lines = [ln for ln in text.splitlines() if any(k in ln for k in keys)]
+    log(f'--- logcat ({len(lines)} dòng liên quan, in tối đa 200 dòng cuối) ---')
+    for ln in lines[-200:]:
+        print('   ' + ln)
+    print('--- hết logcat ---', flush=True)
 
 
 class Upload(threading.Thread):
@@ -227,6 +260,7 @@ def run_case(label, apk):
     c.close()
     log(f'gửi ảnh: HTTP {r.status}')
 
+    since = sh('date +"%m-%d %H:%M:%S.000"').strip()
     up = Upload(sid, 'big', tokens['big'], BIG_SIZE, RATE)
     up.start()
     while up.is_alive() and up.sent < 4 * 1024 * 1024:
@@ -243,10 +277,11 @@ def run_case(label, apk):
 
     last, last_t = up.sent, time.time()
     while up.is_alive():
-        up.join(5)
+        up.join(3)
+        log(f'  ... {up.sent >> 20}/{BIG_SIZE >> 20} MB | dịch vụ nền: {fgs_on()} | '
+            f'tiến trình: {sh(f"pidof {PKG}").strip() or "KHÔNG CÒN"}')
         if up.sent != last:
             last, last_t = up.sent, time.time()
-            log(f'  ... {up.sent >> 20}/{BIG_SIZE >> 20} MB')
         elif time.time() - last_t > STALL_TIMEOUT + 15:
             log('  ... không còn tiến triển')
             break
@@ -269,7 +304,7 @@ def run_case(label, apk):
     after = snapshot(f'{label}-after')
     report['after'] = after
     log(f'sau khi xong: {after}')
-    save_log(f'{label}-logcat.txt', adb('logcat', '-d', '-t', '3000', timeout=60))
+    print_logcat(since)
     return report
 
 
@@ -309,6 +344,7 @@ def main():
         'giữ wake lock lúc truyền': during.get('wake_lock'),
         'nhả wake lock sau khi xong': not after.get('wake_lock', True),
         'tắt dịch vụ nền sau khi xong': not after.get('foreground_service', True),
+        'gỡ thông báo sau khi xong': not after.get('notification', True),
     }
     for name, ok in checks.items():
         log(f'{"ĐẠT " if ok else "LỖI "} {name}')

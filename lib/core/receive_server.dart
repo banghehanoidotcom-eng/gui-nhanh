@@ -411,6 +411,7 @@ class ReceiveServer extends ChangeNotifier {
         final o = out;
         if (o != null && await o.exists()) await o.delete();
       } catch (_) {}
+      debugPrint('GuiNhanh: nhận "${f.dto.fileName}" lỗi sau ${f.received} byte: $e');
       f.status = FileStatus.failed;
       f.error = e is _Canceled ? 'Đã huỷ' : e.toString();
       if (s.isActive && s.allSettled) s.state = ReceiveState.finished;

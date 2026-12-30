@@ -354,6 +354,7 @@ class AppState extends ChangeNotifier {
     if (!Platform.isAndroid) return;
     if (!transferActive) {
       if (_keepAliveOn) {
+        debugPrint('GuiNhanh: hết lượt truyền -> tắt giữ chạy nền');
         _keepAliveOn = false;
         unawaited(PlatformBridge.stopTransferKeepAlive());
       }
@@ -361,6 +362,7 @@ class AppState extends ChangeNotifier {
     }
     final now = DateTime.now();
     if (_keepAliveOn && now.difference(_keepAliveShownAt).inMilliseconds < 1000) return;
+    if (!_keepAliveOn) debugPrint('GuiNhanh: bắt đầu truyền -> bật giữ chạy nền');
     _keepAliveOn = true;
     _keepAliveShownAt = now;
 
