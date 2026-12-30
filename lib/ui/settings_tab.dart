@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
 import '../core/constants.dart';
+import '../core/platform_bridge.dart';
 import 'dialogs.dart';
 import 'widgets.dart';
 
@@ -98,6 +99,8 @@ class SettingsTab extends StatelessWidget {
                         ),
                         if (Platform.isAndroid) ...[
                           const Divider(height: 1),
+                          const _BatteryTile(),
+                          const Divider(height: 1),
                           SwitchListTile(
                             secondary: const Icon(Icons.photo_library_outlined),
                             title: const Text('Đưa ảnh & video vào Thư viện'),
@@ -169,6 +172,60 @@ class SettingsTab extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// Android: cho Gửi Nhanh chạy ổn định khi tắt màn hình (bỏ tối ưu pin).
+/// Nhiều máy Xiaomi, Oppo, Vivo, Samsung tự ngắt app ở nền nếu chưa bật mục này.
+class _BatteryTile extends StatefulWidget {
+  const _BatteryTile();
+
+  @override
+  State<_BatteryTile> createState() => _BatteryTileState();
+}
+
+class _BatteryTileState extends State<_BatteryTile> with WidgetsBindingObserver {
+  bool? _allowed;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Quay lại từ màn hình cài đặt pin của Android -> đọc lại trạng thái.
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final v = await PlatformBridge.isIgnoringBatteryOptimizations();
+    if (mounted) setState(() => _allowed = v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final allowed = _allowed;
+    return ListTile(
+      leading: Icon(Icons.battery_saver_outlined, color: allowed == false ? cs.error : null),
+      title: const Text('Chạy khi tắt màn hình'),
+      subtitle: Text(allowed == null
+          ? 'Đang kiểm tra…'
+          : allowed
+              ? 'Đã cho phép: gửi/nhận vẫn chạy khi tắt màn hình'
+              : 'Nên bật: bấm để cho Gửi Nhanh bỏ qua chế độ tối ưu pin'),
+      trailing: allowed == true ? Icon(Icons.check_circle, color: cs.primary) : const Icon(Icons.chevron_right),
+      onTap: allowed == true ? null : PlatformBridge.requestIgnoreBatteryOptimizations,
     );
   }
 }

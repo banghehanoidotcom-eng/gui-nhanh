@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
 import '../core/constants.dart';
+import '../core/platform_bridge.dart';
 import 'receive_tab.dart';
 import 'send_tab.dart';
 import 'settings_tab.dart';
@@ -25,9 +28,19 @@ class HomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<int>(
+    final page = ValueListenableBuilder<int>(
       valueListenable: AppState.instance.tabIndex,
       builder: (context, index, _) => _build(context, index),
+    );
+    if (!Platform.isAndroid) return page;
+    // Android: nút Quay lại ở màn hình chính đưa app xuống nền (như nút Home) thay vì đóng hẳn,
+    // để lượt gửi/nhận đang chạy không bị cắt và app vẫn sẵn sàng nhận tệp.
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) PlatformBridge.moveToBackground();
+      },
+      child: page,
     );
   }
 

@@ -195,6 +195,66 @@ class PlatformBridge {
 
   static bool isInGallery(String? path) => path != null && path.startsWith(androidGalleryDir);
 
+  // --- Android: giữ app chạy khi tắt màn hình trong lúc truyền tệp ---
+
+  /// Bật (lần đầu) hoặc cập nhật thông báo tiến trình + dịch vụ nền + wake lock + Wi-Fi lock.
+  /// [percent] < 0: thanh tiến trình chạy vô hạn.
+  static Future<void> showTransferKeepAlive({
+    required String title,
+    required String text,
+    int percent = -1,
+    bool upload = false,
+  }) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>('updateTransfer', <String, Object>{
+        'title': title,
+        'text': text,
+        'percent': percent,
+        'upload': upload,
+      });
+    } catch (_) {}
+  }
+
+  static Future<void> stopTransferKeepAlive() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>('stopTransfer');
+    } catch (_) {}
+  }
+
+  /// Android: đưa app xuống nền (như bấm nút Home) thay vì đóng hẳn.
+  static Future<void> moveToBackground() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>('moveToBackground');
+    } catch (_) {}
+  }
+
+  /// Android 13+: xin quyền hiện thông báo (để thấy tiến trình khi tắt màn hình).
+  static Future<void> ensureNotificationPermission() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>('ensureNotificationPermission');
+    } catch (_) {}
+  }
+
+  static Future<bool> isIgnoringBatteryOptimizations() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return await _channel.invokeMethod<bool>('isIgnoringBatteryOptimizations') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> requestIgnoreBatteryOptimizations() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>('requestIgnoreBatteryOptimizations');
+    } catch (_) {}
+  }
+
   static Future<void> openFolder(String path) async {
     if (!canOpenFolder) return;
     await Directory(path).create(recursive: true);

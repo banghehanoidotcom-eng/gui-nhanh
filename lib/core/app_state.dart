@@ -104,6 +104,7 @@ class AppState extends ChangeNotifier {
     }
 
     await _loadHistory();
+    server.addListener(_syncKeepAlive);
     await server.start();
     await discovery.start();
     localIps = await localIPv4Addresses();
@@ -332,8 +333,65 @@ class AppState extends ChangeNotifier {
     if (selection.isEmpty) return null;
     final s = SendSession(target: target, items: List<SendItem>.of(selection), myInfo: myInfo);
     currentSend = s;
+    s.addListener(_syncKeepAlive);
     unawaited(s.start());
+    _syncKeepAlive();
     return s;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Android: không để việc tắt màn hình làm ngừng truyền tệp
+
+  bool _keepAliveOn = false;
+  DateTime _keepAliveShownAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Đang có lượt gửi hoặc nhận dở.
+  bool get transferActive => (currentSend?.isActive ?? false) || (server.session?.isActive ?? false);
+
+  /// Gọi mỗi khi tiến trình gửi/nhận thay đổi: bật, cập nhật (tối đa 1 lần/giây) hoặc tắt
+  /// dịch vụ nền + wake lock + Wi-Fi lock bên Android.
+  void _syncKeepAlive() {
+    if (!Platform.isAndroid) return;
+    if (!transferActive) {
+      if (_keepAliveOn) {
+        _keepAliveOn = false;
+        unawaited(PlatformBridge.stopTransferKeepAlive());
+      }
+      return;
+    }
+    final now = DateTime.now();
+    if (_keepAliveOn && now.difference(_keepAliveShownAt).inMilliseconds < 1000) return;
+    _keepAliveOn = true;
+    _keepAliveShownAt = now;
+
+    final r = server.session;
+    if (r != null && r.isActive) {
+      final total = r.totalBytes;
+      final done = r.receivedBytes;
+      final speed = r.speed.bytesPerSecond;
+      unawaited(PlatformBridge.showTransferKeepAlive(
+        title: 'Đang nhận từ ${r.sender.alias}',
+        text: '${r.doneCount}/${r.files.length} tệp · ${formatBytes(done)} / ${formatBytes(total)}'
+            '${speed > 0 ? ' · ${formatBytes(speed)}/s' : ''}',
+        percent: total > 0 ? (done * 100 ~/ total) : -1,
+      ));
+      return;
+    }
+    final s = currentSend;
+    if (s == null) return;
+    final waiting = s.state != SendState.sending;
+    final total = s.totalBytes;
+    final done = s.sentBytes;
+    final speed = s.speed.bytesPerSecond;
+    unawaited(PlatformBridge.showTransferKeepAlive(
+      title: 'Đang gửi tới ${s.target.info.alias}',
+      text: waiting
+          ? 'Đang chờ bên nhận đồng ý…'
+          : '${s.doneCount}/${s.files.length} tệp · ${formatBytes(done)} / ${formatBytes(total)}'
+              '${speed > 0 ? ' · ${formatBytes(speed)}/s' : ''}',
+      percent: (waiting || total <= 0) ? -1 : (done * 100 ~/ total),
+      upload: true,
+    ));
   }
 
   // ---------------------------------------------------------------------------

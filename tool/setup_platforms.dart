@@ -34,6 +34,12 @@ int _patchManifest() {
     '<uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>',
     '<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>',
     '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>',
+    // Giữ app chạy khi tắt màn hình trong lúc truyền tệp.
+    '<uses-permission android:name="android.permission.WAKE_LOCK"/>',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>',
+    '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
+    '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>',
   ];
   if (!s.contains('CHANGE_WIFI_MULTICAST_STATE')) {
     final start = s.indexOf('<manifest');
@@ -68,6 +74,17 @@ int _patchManifest() {
     final close = s.indexOf('</activity>');
     if (close < 0) throw StateError('Không tìm thấy </activity> trong AndroidManifest.xml');
     s = '${s.substring(0, close)}$shareFilters${s.substring(close)}';
+  }
+  // Dịch vụ nền trong lúc truyền tệp (lớp TransferService nằm trong MainActivity.kt).
+  if (!s.contains('.TransferService')) {
+    const service = '    <service\n'
+        '            android:name=".TransferService"\n'
+        '            android:exported="false"\n'
+        '            android:foregroundServiceType="dataSync"/>\n'
+        '    ';
+    final close = s.lastIndexOf('</application>');
+    if (close < 0) throw StateError('Không tìm thấy </application> trong AndroidManifest.xml');
+    s = '${s.substring(0, close)}$service${s.substring(close)}';
   }
   f.writeAsStringSync(s);
   stdout.writeln('- Đã vá ${f.path}');

@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/app_state.dart';
 import 'core/constants.dart';
+import 'core/platform_bridge.dart';
 import 'ui/home_page.dart';
 
 Future<void> main(List<String> args) async {
@@ -15,6 +16,7 @@ Future<void> main(List<String> args) async {
   // "Mở bằng" (macOS) và kéo thả.
   WidgetsBinding.instance.addPostFrameCallback((_) {
     unawaited(AppState.instance.startShareListener(args));
+    unawaited(PlatformBridge.ensureNotificationPermission());
   });
 }
 
