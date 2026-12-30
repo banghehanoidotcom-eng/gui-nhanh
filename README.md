@@ -24,6 +24,9 @@ Gửi Nhanh dùng **giao thức LocalSend v2**, nên gửi và nhận được v
 - Hiện tiến trình từng tệp, tốc độ, thời gian còn lại. Huỷ được ở cả hai phía.
 - Lưu lịch sử đã nhận. Bấm vào để mở tệp, hoặc sao chép lại tin nhắn.
 - Giao diện tiếng Việt, tự đổi sáng/tối theo hệ thống. Điện thoại dùng thanh điều hướng dưới, Windows dùng thanh bên.
+- **Tắt màn hình vẫn truyền tiếp (Android):** trong lúc gửi/nhận, app chạy dịch vụ nền kèm thông báo
+  tiến trình, giữ CPU và Wi-Fi không ngủ, nên tắt màn hình hay để điện thoại vào chế độ nghỉ (Doze)
+  vẫn truyền hết. Xong lượt là tự nhả, không tốn pin. Bấm nút Quay lại ở màn hình chính chỉ đưa app xuống nền.
 
 Tệp nhận được lưu ở:
 - **Android:** ảnh và video tự vào **Thư viện** (album **GuiNhanh**, thư mục `Pictures/GuiNhanh`);
@@ -118,6 +121,10 @@ Những lần sau chỉ cần mở bình thường.
 - **Kéo thả không ăn trên Windows?** Đừng chạy Gửi Nhanh bằng "Run as administrator"
   khi File Explorer chạy quyền thường. Windows chặn kéo thả giữa hai mức quyền khác nhau.
 - **Android 10 trở xuống:** lần đầu mở, app sẽ xin quyền lưu trữ để lưu vào thư mục Download.
+- **Android 13 trở lên:** lần đầu mở, app xin quyền **thông báo** để hiện tiến trình khi tắt màn hình.
+- **Xiaomi, Oppo, Vivo, Samsung… vẫn ngắt khi tắt màn hình?** Các hãng này có thêm chế độ tiết kiệm pin riêng.
+  Vào **Cài đặt → "Chạy khi tắt màn hình"** trong Gửi Nhanh và bấm **Cho phép**. Trên Xiaomi nên đặt thêm
+  *Tiết kiệm pin → Không hạn chế*; trên Samsung bỏ Gửi Nhanh khỏi danh sách *Ứng dụng ngủ*.
 - Cổng mặc định là **53317** (TCP + UDP), giống LocalSend. Không mở cùng lúc Gửi Nhanh và
   LocalSend trên **cùng một máy**, vì hai app sẽ tranh nhau cổng.
 
@@ -157,7 +164,9 @@ lib/
 tool/
   setup_platforms.dart         Vá cấu hình Android/Windows sau `flutter create`
                                (kể cả mã C++ nhận kéo thả trong windows/runner/flutter_window.cpp)
-  templates/MainActivity.kt    Mã Android: MulticastLock, xin quyền lưu trữ, nhận "Chia sẻ"
+  templates/MainActivity.kt    Mã Android: MulticastLock, xin quyền lưu trữ, nhận "Chia sẻ",
+                               dịch vụ nền + wake lock + Wi-Fi lock khi truyền (TransferService)
+  ci/android_screen_off.py     Thử trên máy ảo Android: tắt màn hình + Doze giữa lúc nhận tệp
   icons_*.yaml                 Cấu hình tạo icon
 assets/icon.png                Icon ứng dụng
 .github/workflows/build.yml    Build tự động APK + Windows trên GitHub
