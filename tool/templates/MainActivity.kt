@@ -366,6 +366,7 @@ object TransferKeepAlive {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var lowLatencyLock: WifiManager.WifiLock? = null
     private var serviceStarted = false
     private var lastStartFailure = 0L
     private var current: Notification? = null
@@ -433,22 +434,33 @@ object TransferKeepAlive {
             }
         } catch (e: Exception) {
         }
-        try {
-            if (wifiLock?.isHeld != true) {
-                val wifi = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-                if (wifi != null) {
-                    val mode = if (Build.VERSION.SDK_INT >= 34) {
-                        WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-                    } else {
-                        WifiManager.WIFI_MODE_FULL_HIGH_PERF
-                    }
-                    val lock = wifi.createWifiLock(mode, "GuiNhanh:transfer")
+        // HIGH_PERF: Wi-Fi không vào chế độ tiết kiệm pin kể cả khi tắt màn hình (Android 13 trở xuống;
+        // từ Android 14 hệ thống tự đổi thành LOW_LATENCY). LOW_LATENCY: độ trễ thấp khi app đang mở.
+        // Giữ cả hai theo đúng hướng dẫn của Android.
+        val wifi = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        if (wifi != null) {
+            try {
+                if (wifiLock?.isHeld != true) {
+                    val lock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "GuiNhanh:transfer")
                     lock.setReferenceCounted(false)
                     lock.acquire()
                     wifiLock = lock
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "wifi lock failed: $e")
             }
-        } catch (e: Exception) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    if (lowLatencyLock?.isHeld != true) {
+                        val lock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "GuiNhanh:transfer-ll")
+                        lock.setReferenceCounted(false)
+                        lock.acquire()
+                        lowLatencyLock = lock
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "low latency lock failed: $e")
+                }
+            }
         }
     }
 
@@ -463,6 +475,11 @@ object TransferKeepAlive {
         } catch (e: Exception) {
         }
         wifiLock = null
+        try {
+            lowLatencyLock?.let { if (it.isHeld) it.release() }
+        } catch (e: Exception) {
+        }
+        lowLatencyLock = null
     }
 
     @Suppress("DEPRECATION")

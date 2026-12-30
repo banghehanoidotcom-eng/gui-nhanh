@@ -96,6 +96,13 @@ def setup_network():
     log('redir list: ' + adb('emu', 'redir', 'list').strip().replace('\n', ' | '))
 
 
+def network_summary():
+    text = sh('dumpsys connectivity')
+    keep = [ln.strip()[:160] for ln in text.splitlines()
+            if 'Active default network' in ln or ('NetworkAgentInfo{' in ln and 'network{' in ln)]
+    return ' | '.join(keep[:6]) or '?'
+
+
 def wake_screen():
     sh('input keyevent KEYCODE_WAKEUP')
     sh('wm dismiss-keyguard')
@@ -171,8 +178,11 @@ def print_logcat(since):
     """In nhật ký hệ thống liên quan tới app từ thời điểm `since` (định dạng MM-DD HH:MM:SS.mmm)."""
     text = adb('logcat', '-d', '-v', 'time', '-T', since, timeout=60)
     keys = ('GuiNhanh', 'gui_nhanh', 'guinhanh', 'flutter', 'AndroidRuntime', 'FATAL', 'TransferService',
-            'ActivityManager', 'ActivityTaskManager', 'DeviceIdle', 'NetworkPolicy', 'Freezer', 'lowmemorykiller')
-    lines = [ln for ln in text.splitlines() if any(k in ln for k in keys)]
+            'TOP_SLEEPING', 'DeviceIdle', 'NetworkPolicy', 'lowmemorykiller', 'InetDiag', 'Destroyed',
+            'ConnectivityService', 'NetworkAgent', 'Linger', 'linger', 'EthernetTracker', 'WifiClientModeImpl',
+            'DcNetworkAgent', 'teardown', 'Teardown', 'disconnect')
+    noise = ('freezing', 'unfroze', 'MediaProvider', 'BrdcstRcvrMsgr')
+    lines = [ln for ln in text.splitlines() if any(k in ln for k in keys) and not any(k in ln for k in noise)]
     log(f'--- logcat ({len(lines)} dòng liên quan, in tối đa 200 dòng cuối) ---')
     for ln in lines[-200:]:
         print('   ' + ln)
@@ -265,7 +275,9 @@ def run_case(label, apk, screen_off=True):
     up.start()
     while up.is_alive() and up.sent < 4 * 1024 * 1024:
         time.sleep(0.2)
+    t_off = None
     if screen_off:
+        t_off = sh('date +"%m-%d %H:%M:%S.000"').strip()
         log(f'đã gửi {up.sent >> 20} MB -> TẮT MÀN HÌNH')
         sh('input keyevent KEYCODE_SLEEP')
         time.sleep(2)
@@ -289,16 +301,14 @@ def run_case(label, apk, screen_off=True):
     report['upload'] = up.result or f'đứng ở {up.sent >> 20} MB'
     report['sent_mb'] = up.sent >> 20
     log(f'kết quả gửi: {report["upload"]}')
-    if report['upload'] != 'HTTP 200':
-        log('mạng của máy ảo lúc lỗi: ' + sh('ip -4 addr show; ip route').strip().replace('\n', ' | '))
-        fail_at = time.time()
-        start = sh(f'date -d @{int(fail_at) - 12} +"%m-%d %H:%M:%S.000"').strip()
-        text = adb('logcat', '-d', '-v', 'time', '-T', start, timeout=60)
-        noise = ('queryConfigs', 'MediaProvider', 'JavaBinder', 'gle.android.gms', 'Finsky', 'GoogleInputMethod')
+    if report['upload'] != 'HTTP 200' and t_off:
+        text = adb('logcat', '-d', '-v', 'time', '-T', t_off, timeout=60)
+        noise = ('queryConfigs', 'MediaProvider', 'JavaBinder', 'gle.android.gms', 'Finsky', 'GoogleInputMethod',
+                 'freezing', 'unfroze', 'AppOps', 'ActivityManagerService', 'Binder.java', 'Throwable')
         lines = [ln for ln in text.splitlines() if not any(k in ln for k in noise)]
-        log(f'--- toàn bộ logcat 12 giây quanh lúc lỗi ({len(lines)} dòng, in tối đa 250) ---')
-        for ln in lines[:250]:
-            print('   ' + ln)
+        log(f'--- toàn bộ logcat từ lúc tắt màn hình ({len(lines)} dòng, in tối đa 120 dòng đầu) ---')
+        for ln in lines[:120]:
+            print('   ' + ln[:260])
         print('--- hết ---', flush=True)
 
     time.sleep(4)
@@ -334,6 +344,20 @@ def main():
     setup_network()
 
     reports = []
+    log('mạng mặc định: ' + network_summary())
+    try:
+        reports.append(run_case('ban-moi-co-wifi', args.apk))
+    except Exception as e:
+        log(f'phép thử khi bật Wi-Fi lỗi khi chạy: {e}')
+    restore_power()
+
+    # Máy ảo có 2 mạng: Wi-Fi ảo (wlan0, 10.0.2.16) và mạng di động ảo (eth0, 10.0.2.15). Cổng chuyển tiếp
+    # của máy ảo chỉ tới được eth0, nên tắt Wi-Fi ảo để eth0 là mạng chính - giống điện thoại thật đang
+    # truyền qua mạng chính của nó (Wi-Fi nhà).
+    sh('svc wifi disable')
+    time.sleep(8)
+    log('mạng mặc định sau khi tắt Wi-Fi ảo: ' + network_summary())
+
     old = sorted(glob.glob(os.path.join(args.old_dir, '*.apk'))) if args.old_dir else []
     if old:
         try:
@@ -341,11 +365,6 @@ def main():
         except Exception as e:
             log(f'bản cũ lỗi khi chạy thử: {e}')
         restore_power()
-    try:
-        reports.append(run_case('ban-moi-man-hinh-sang', args.apk, screen_off=False))
-    except Exception as e:
-        log(f'phép thử đối chứng lỗi khi chạy: {e}')
-    restore_power()
     new = run_case('ban-moi', args.apk)
     reports.append(new)
     restore_power()
