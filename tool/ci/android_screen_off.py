@@ -213,8 +213,8 @@ class Upload(threading.Thread):
             c.close()
 
 
-def run_case(label, apk):
-    log(f'===== {label}: {apk} =====')
+def run_case(label, apk, screen_off=True):
+    log(f'===== {label}: {apk} (tắt màn hình + Doze: {screen_off}) =====')
     report = {'label': label}
     sh(f'pm uninstall {PKG}')
     log('cài: ' + adb('install', '-r', '-g', apk, timeout=240).strip().splitlines()[-1])
@@ -265,11 +265,12 @@ def run_case(label, apk):
     up.start()
     while up.is_alive() and up.sent < 4 * 1024 * 1024:
         time.sleep(0.2)
-    log(f'đã gửi {up.sent >> 20} MB -> TẮT MÀN HÌNH')
-    sh('input keyevent KEYCODE_SLEEP')
-    time.sleep(2)
-    log('rút sạc + ép Doze: ' + sh('dumpsys battery unplug; dumpsys deviceidle enable; '
-                                  'dumpsys deviceidle force-idle').strip().replace('\n', ' | '))
+    if screen_off:
+        log(f'đã gửi {up.sent >> 20} MB -> TẮT MÀN HÌNH')
+        sh('input keyevent KEYCODE_SLEEP')
+        time.sleep(2)
+        log('rút sạc + ép Doze: ' + sh('dumpsys battery unplug; dumpsys deviceidle enable; '
+                                      'dumpsys deviceidle force-idle').strip().replace('\n', ' | '))
     time.sleep(12)
     during = snapshot(f'{label}-during')
     log(f'giữa lúc truyền (màn hình tắt): {during} | đã gửi {up.sent >> 20} MB')
@@ -288,6 +289,17 @@ def run_case(label, apk):
     report['upload'] = up.result or f'đứng ở {up.sent >> 20} MB'
     report['sent_mb'] = up.sent >> 20
     log(f'kết quả gửi: {report["upload"]}')
+    if report['upload'] != 'HTTP 200':
+        log('mạng của máy ảo lúc lỗi: ' + sh('ip -4 addr show; ip route').strip().replace('\n', ' | '))
+        fail_at = time.time()
+        start = sh(f'date -d @{int(fail_at) - 12} +"%m-%d %H:%M:%S.000"').strip()
+        text = adb('logcat', '-d', '-v', 'time', '-T', start, timeout=60)
+        noise = ('queryConfigs', 'MediaProvider', 'JavaBinder', 'gle.android.gms', 'Finsky', 'GoogleInputMethod')
+        lines = [ln for ln in text.splitlines() if not any(k in ln for k in noise)]
+        log(f'--- toàn bộ logcat 12 giây quanh lúc lỗi ({len(lines)} dòng, in tối đa 250) ---')
+        for ln in lines[:250]:
+            print('   ' + ln)
+        print('--- hết ---', flush=True)
 
     time.sleep(4)
     size = sh(f'stat -c %s /storage/emulated/0/Download/GuiNhanh/{big_name}').strip()
@@ -329,6 +341,11 @@ def main():
         except Exception as e:
             log(f'bản cũ lỗi khi chạy thử: {e}')
         restore_power()
+    try:
+        reports.append(run_case('ban-moi-man-hinh-sang', args.apk, screen_off=False))
+    except Exception as e:
+        log(f'phép thử đối chứng lỗi khi chạy: {e}')
+    restore_power()
     new = run_case('ban-moi', args.apk)
     reports.append(new)
     restore_power()
